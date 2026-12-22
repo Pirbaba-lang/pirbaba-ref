@@ -51,7 +51,7 @@ jobs:
       - name: Native build differential (compiled vs interpreter, corpus subset)
         run: |
           set -u
-          cases="01_arithmetic 02_while_loop 03_recursion 04_if_else_chain 05_bool_logic 06_strings_print 08_structs_methods 09_enums_match 13_banglish_program 14_bangla_program 18_defer_order 19_closures_basic"
+          cases="01_arithmetic 02_while_loop 03_recursion 04_if_else_chain 05_bool_logic 06_strings_print 07_arrays 08_structs_methods 09_enums_match 10_option_question 11_result_question 12_generics_basic 13_banglish_program 14_bangla_program 15_mixed_language 16_f64_arithmetic 17_bitwise_shifts 18_defer_order 19_closures_basic 20_references_borrow 21_str_len 22_tuples 23_match_wildcard 24_nested_loops 25_vec_std 26_print_i64_std 39_vec_depth 40_map_box 42_math_std 44_banglish_std"
           fail=0
           for name in $cases; do
             src="corpus/${name}.prr"
