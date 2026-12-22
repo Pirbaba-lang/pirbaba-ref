@@ -71,6 +71,17 @@ impl Ty {
         if self == other {
             return true;
         }
+        // Generic type parameters (single uppercase letter) are erased
+        // in Phase 1: compatible with any instantiation. A one-letter
+        // struct name is therefore also permissive here; move/borrow
+        // checking still applies because Named is non-Copy.
+        let is_generic_param = |t: &Ty| match t {
+            Ty::Named(n) => n.len() == 1 && n.chars().next().is_some_and(|c| c.is_uppercase()),
+            _ => false,
+        };
+        if is_generic_param(self) || is_generic_param(other) {
+            return true;
+        }
         match (self, other) {
             (Ty::Option(a), Ty::Option(b)) => a.compatible(b),
             (Ty::Result(a, b), Ty::Result(c, d)) => a.compatible(c) && b.compatible(d),
@@ -121,10 +132,7 @@ pub fn resolve(ty: &Type, aliases: &HashMap<String, Type>, depth: usize) -> Ty {
                     .unwrap_or(Ty::Any),
             )),
             other => {
-                if other.len() == 1 && other.chars().next().is_some_and(|c| c.is_uppercase()) {
-                    // generic type parameter: erased in Phase 1
-                    Ty::Any
-                } else if let Some(target) = aliases.get(other) {
+                if let Some(target) = aliases.get(other) {
                     resolve(target, aliases, depth + 1)
                 } else {
                     Ty::Named(other.to_string())
