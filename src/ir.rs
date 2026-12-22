@@ -3060,6 +3060,16 @@ fn cast(ty: &IrType, value: &IrValue) -> Result<IrValue, String> {
 fn arith(op: &str, lhs: &IrValue, rhs: &IrValue) -> Result<IrValue, String> {
     let lhs = deref(lhs);
     let rhs = deref(rhs);
+    // Bool & / | / ^ stay Bool (pattern tests combine with `&`;
+    // branch truthiness only accepts Bool(true)).
+    if let (IrValue::Bool(a), IrValue::Bool(b)) = (&lhs, &rhs) {
+        return Ok(IrValue::Bool(match op {
+            "&" => *a && *b,
+            "|" => *a || *b,
+            "^" => a ^ b,
+            _ => return Err(format!("operator {op} not supported on bool")),
+        }));
+    }
     if matches!(lhs, IrValue::Float(_)) || matches!(rhs, IrValue::Float(_)) {
         let (a, b) = (lhs.as_float(), rhs.as_float());
         return Ok(IrValue::Float(match op {
