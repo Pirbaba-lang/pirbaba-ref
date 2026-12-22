@@ -259,7 +259,21 @@ fn run_with_timeout(mut cmd: Command, secs: u64) -> Outcome {
 
 fn ref_outcome(file: &Path) -> Outcome {
     let file_owned = file.to_path_buf();
-    let result = std::panic::catch_unwind(move || match pirbaba_ref::check_file(&file_owned) {
+    ref_outcome_checked(move || pirbaba_ref::check_file(&file_owned))
+}
+
+/// Reference outcome for an in-memory source string (fuzz programs;
+/// no module splicing base directory, so non-std imports diagnose).
+fn ref_outcome_source(src: &str) -> Outcome {
+    let owned = src.to_string();
+    ref_outcome_checked(move || pirbaba_ref::check_source(&owned))
+}
+
+fn ref_outcome_checked<F>(check: F) -> Outcome
+where
+    F: FnOnce() -> Result<pirbaba_ref::ast::Program, Vec<pirbaba_ref::lexer::Diag>>,
+{
+    let result = std::panic::catch_unwind(move || match check() {
         Ok(prog) => {
             let run = pirbaba_ref::interp::run(&prog);
             Outcome {
@@ -562,7 +576,7 @@ fn run_fuzz(opts: &FuzzArgs) -> i32 {
     for prog in &programs {
         // Reference first (in-process, cheap); Pirbaba build is the
         // expensive side and only runs when a binary was given.
-        let r = ref_outcome(&prog.source);
+        let r = ref_outcome_source(&prog.source);
         let ref_matches_expect = match prog.expect {
             Expect::Run => r.accepted && !r.panicked,
             Expect::Reject => !r.accepted && !r.panicked,
