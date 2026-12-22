@@ -67,10 +67,12 @@ Decisions and their reasons:
 
 ## Parity gates
 
-"Current state" is as of this ledger's writing (Phase 2 results,
-CI-verified; the C11 backend and `build`/`version`/`help` CLI are
-landing in the same change as this document and are **unverified
-until CI is green on that commit**). A gate passes only on measured
+"Current state" is as of 2026-12-22. The C11 backend and
+`build`/`version`/`help` CLI landed and are CI-verified
+(run 50988960739: fmt/clippy/tests/release, native-build
+differential 30/30 corpus cases compiled-vs-interpreter,
+differential corpus + fuzz 300 vs released v0.12.0, cert
+verify). That is a subset slice, not parity. A gate passes only on measured
 evidence in CI or a recorded real-machine run — written code does
 not count.
 
