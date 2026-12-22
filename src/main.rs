@@ -368,7 +368,8 @@ fn build_cmd(args: &[String]) -> i32 {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        if let Err(e) = std::fs::set_permissions(&out_path, std::fs::Permissions::from_mode(0o755)) {
+        if let Err(e) = std::fs::set_permissions(&out_path, std::fs::Permissions::from_mode(0o755))
+        {
             eprintln!("build: cannot mark {} executable: {e}", out_path.display());
             return 1;
         }
