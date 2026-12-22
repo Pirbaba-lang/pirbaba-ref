@@ -374,11 +374,8 @@ impl Parser {
             self.expect_sym("=")?;
             let value = self.parse_expr()?;
             self.expect_sym(";")?;
-            if is_const {
-                prog.consts.push((name, ty, value));
-            } else {
-                prog.consts.push((name, ty, value));
-            }
+            let _ = is_const;
+            prog.consts.push((name, ty, value));
             return Ok(());
         }
         if self.at_kw("decl") {
@@ -980,11 +977,7 @@ impl Parser {
 
     fn parse_binary(&mut self, min_prec: u8) -> Result<Expr, Diag> {
         let mut lhs = self.parse_unary()?;
-        loop {
-            let (op, prec) = match self.binary_op() {
-                Some(v) => v,
-                None => break,
-            };
+        while let Some((op, prec)) = self.binary_op() {
             if prec < min_prec {
                 break;
             }

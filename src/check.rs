@@ -329,7 +329,7 @@ impl<'a> Checker<'a> {
         self.pop_scope();
     }
 
-    fn bind_pattern(&mut self, pat: &Pattern, ty: &Ty, line: usize) {
+    fn bind_pattern(&mut self, pat: &Pattern, ty: &Ty, _line: usize) {
         match pat {
             Pattern::Wildcard => {}
             Pattern::Binding(name, mutable) => {
@@ -362,7 +362,7 @@ impl<'a> Checker<'a> {
                     _ => Ty::Any,
                 };
                 for sub in subs {
-                    self.bind_pattern(sub, &inner, line);
+                    self.bind_pattern(sub, &inner, _line);
                 }
             }
             Pattern::Tuple(subs) => {
@@ -371,7 +371,7 @@ impl<'a> Checker<'a> {
                     _ => vec![Ty::Any; subs.len()],
                 };
                 for (sub, t) in subs.iter().zip(elems.iter()) {
-                    self.bind_pattern(sub, t, line);
+                    self.bind_pattern(sub, t, _line);
                 }
             }
         }

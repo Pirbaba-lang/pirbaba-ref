@@ -399,7 +399,7 @@ impl<'a> Interp<'a> {
                     Value::Tuple(es) => es.clone(),
                     _ => vec![Value::Unit; subs.len()],
                 };
-                for (sub, v) in subs.iter().zip(elems.into_iter()) {
+                for (sub, v) in subs.iter().zip(elems) {
                     self.bind_pattern(sub, v);
                 }
             }
@@ -1147,7 +1147,7 @@ impl<'a> Interp<'a> {
                 let vs = self.eval_args(args)?;
                 let saved = std::mem::replace(&mut self.scopes, env);
                 self.scopes.push(HashMap::new());
-                for (p, v) in params.iter().zip(vs.into_iter()) {
+                for (p, v) in params.iter().zip(vs) {
                     self.declare(&p.name, v);
                 }
                 let flow = self.exec_block(&body);
