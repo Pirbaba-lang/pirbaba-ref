@@ -2885,12 +2885,12 @@ pub fn decode_chars(bytes: &[u8]) -> Vec<char> {
 /// Simple 1:1 case mapping: multi-char folds stay unchanged
 /// (documented Pirbaba limit, e.g. ß and İ).
 fn simple_case(c: char, lower: bool) -> char {
-    let mut it = if lower {
-        c.to_lowercase()
+    let folded: Vec<char> = if lower {
+        c.to_lowercase().collect()
     } else {
-        c.to_uppercase()
+        c.to_uppercase().collect()
     };
-    match (it.next(), it.next()) {
+    match (folded.first().copied(), folded.get(1).copied()) {
         (Some(m), None) => m,
         _ => c,
     }
