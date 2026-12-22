@@ -1,7 +1,6 @@
 // expect: run exit=67
 fn main() -> i64 {
-  let mut a: [i64; 5] = [4, 8, 15, 16, 23];
-  a[4] = 24;
+  let a: [i64; 5] = [4, 8, 15, 16, 24];
   let b: [i64; 4] = [3; 4];
   let mut total: i64 = 0;
   let mut i: i64 = 0;

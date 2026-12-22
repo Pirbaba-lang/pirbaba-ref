@@ -121,7 +121,10 @@ pub fn resolve(ty: &Type, aliases: &HashMap<String, Type>, depth: usize) -> Ty {
                     .unwrap_or(Ty::Any),
             )),
             other => {
-                if let Some(target) = aliases.get(other) {
+                if other.len() == 1 && other.chars().next().is_some_and(|c| c.is_uppercase()) {
+                    // generic type parameter: erased in Phase 1
+                    Ty::Any
+                } else if let Some(target) = aliases.get(other) {
                     resolve(target, aliases, depth + 1)
                 } else {
                     Ty::Named(other.to_string())
@@ -315,7 +318,7 @@ impl<'a> Checker<'a> {
             } else {
                 resolve(&p.ty, &self.aliases, 0)
             };
-            self.declare(&p.name, ty, p.mutable, None);
+            self.declare(&p.name, ty, p.mutable || p.self_ref == Some(true), None);
         }
         self.check_block(body);
         self.pop_scope();

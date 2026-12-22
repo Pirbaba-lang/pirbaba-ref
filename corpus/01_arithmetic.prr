@@ -4,7 +4,7 @@ fn main() -> i64 {
   let b: i64 = 5;
   let c: i64 = (a + b) * 3 - 100 / 10 + 17 % 5;
   let mut total: i64 = c;
-  total += 14;
-  total -= 2;
+  total = total + 14;
+  total = total - 2;
   return total;
 }

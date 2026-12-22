@@ -922,6 +922,13 @@ impl Parser {
         if full.contains("::") {
             return Ok(Pattern::Ctor(full, Vec::new()));
         }
+        // Capitalised bare names are enum variants (Stop, Wait, On);
+        // lowercase names bind. (Phase 1 convention, matches corpus
+        // and Pirbaba style; a capitalised binding name would need
+        // a type annotation in the product language too.)
+        if full.chars().next().is_some_and(|c| c.is_uppercase()) {
+            return Ok(Pattern::Ctor(full, Vec::new()));
+        }
         Ok(Pattern::Binding(full, mutable))
     }
 
