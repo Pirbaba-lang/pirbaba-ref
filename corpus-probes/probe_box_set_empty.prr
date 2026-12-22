@@ -1,0 +1,8 @@
+// probe: box_set on an uninitialised Box (false? or initialises?)
+// reference stub: returns false, box stays empty. Exit 1 = false.
+use std;
+fn main() -> i64 {
+  let mut b: Box = box_new();
+  if box_set(&mut b, 42) == false { return 1; }
+  match box_get(&b) { Some(x) => { return x; } None => { return 2; } }
+}

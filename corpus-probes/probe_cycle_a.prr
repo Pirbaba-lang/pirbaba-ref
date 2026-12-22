@@ -1,0 +1,2 @@
+use probe_cycle_b;
+fn a_value() -> i64 { return b_value() + 1; }

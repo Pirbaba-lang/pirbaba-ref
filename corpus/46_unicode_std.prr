@@ -1,0 +1,23 @@
+// expect: run exit=42
+use std;
+fn main() -> i64 {
+  let mut total: i64 = 0;
+  if unicode_is_alpha(2453) == true { total = total + 1; }
+  if unicode_is_digit(2534) == true { total = total + 1; }
+  if unicode_is_digit(65) == false { total = total + 1; }
+  if unicode_is_upper(65) == true { total = total + 1; }
+  if unicode_is_lower(97) == true { total = total + 1; }
+  if unicode_is_space(32) == true { total = total + 1; }
+  if unicode_to_lower(65) == 97 { total = total + 1; }
+  if unicode_to_upper(97) == 65 { total = total + 1; }
+  if unicode_utf8_len(2453) == 3 { total = total + 1; }
+  if unicode_version() == "15.0.0" { total = total + 1; }
+  let mut dst: String = string_new();
+  let a0: i64 = string_init(&mut dst);
+  if str_lowercase("AbC", &mut dst) == true { total = total + 1; }
+  if string_eq_str(&dst, "abc") == true { total = total + 1; }
+  if str_uppercase("aBc", &mut dst) == true { total = total + 1; }
+  if string_eq_str(&dst, "ABC") == true { total = total + 1; }
+  if total == 14 { return 42; }
+  return total;
+}

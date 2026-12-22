@@ -1,0 +1,25 @@
+// expect: run exit=42
+use std;
+fn main() -> i64 {
+  let mut total: i64 = 0;
+  match file_write("pirbaba_ref_corpus_45.txt", "hello std") {
+    Ok(n) => { if n == 9 { total = total + 1; } }
+    Err(e) => { }
+  }
+  if file_exists("pirbaba_ref_corpus_45.txt") == true { total = total + 1; }
+  let mut content: String = string_new();
+  let a0: i64 = string_init(&mut content);
+  match file_read("pirbaba_ref_corpus_45.txt", &mut content) {
+    Ok(n) => { if n == 9 { total = total + 1; } }
+    Err(e) => { }
+  }
+  if string_eq_str(&content, "hello std") == true { total = total + 1; }
+  if file_remove("pirbaba_ref_corpus_45.txt") == true { total = total + 1; }
+  if file_exists("pirbaba_ref_corpus_45.txt") == false { total = total + 1; }
+  match file_read("pirbaba_ref_corpus_45.txt", &mut content) {
+    Ok(n) => { }
+    Err(e) => { if e < 0 { total = total + 1; } }
+  }
+  if total == 7 { return 42; }
+  return total;
+}

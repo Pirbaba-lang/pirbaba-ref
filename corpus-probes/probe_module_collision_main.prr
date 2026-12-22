@@ -1,0 +1,6 @@
+// probe: spliced name collision. The reference diagnoses duplicate
+// definitions; the product resolves by shadowing order (newest
+// wins), so this may run on Pirbaba. Not in the compare set.
+use probe_collision_helper;
+fn value() -> i64 { return 2; }
+fn main() -> i64 { return value(); }

@@ -1,0 +1,18 @@
+// expect: run exit=42
+// REF-1 probe: two different enum types, one qualified match each.
+enum Colour { Red, Green, Blue }
+enum Size { Small, Large }
+fn main() -> i64 {
+  let a: Colour = Colour::Green;
+  let b: Size = Size::Large;
+  let mut total: i64 = 0;
+  match a {
+    Colour::Green => { total = 40; }
+    _ => { total = 1; }
+  }
+  match b {
+    Size::Large => { total = total + 2; }
+    _ => { total = 0; }
+  }
+  return total;
+}

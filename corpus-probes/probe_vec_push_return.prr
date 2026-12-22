@@ -1,0 +1,9 @@
+// probe: vec_push/vec_push_ref i64 result (0? new length?)
+// reference stub: returns 0. Examples never assert the value.
+use std;
+fn main() -> i64 {
+  let mut v: Vec<i64> = vec_new::<i64>();
+  let a: i64 = vec_init(&mut v);
+  let p: i64 = vec_push(&mut v, 10);
+  return p;
+}

@@ -1,0 +1,15 @@
+// probe: supertrait dyn coercion (&dyn Sub -> &dyn Super, concrete
+// -> &dyn Super via subtrait impl). Expected per LANGUAGE.md:
+// run exit=42. Not in the compare set: supertraits are not
+// exercised by the shipped dyn examples.
+trait Named { fn name_len(&self) -> i64; }
+trait Shape: Named { fn area(&self) -> i64; }
+struct Square { side: i64 }
+impl Named for Square { fn name_len(&self) -> i64 { return 6; } }
+impl Shape for Square { fn area(&self) -> i64 { return self.side * self.side; } }
+fn main() -> i64 {
+  let sq: Square = Square { side: 6 };
+  let d: &dyn Shape = &sq;
+  let n: &dyn Named = d;
+  return d.area() + n.name_len();
+}

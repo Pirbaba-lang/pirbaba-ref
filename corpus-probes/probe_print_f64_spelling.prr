@@ -1,0 +1,12 @@
+// probe: print_f64 exact spelling for NaN/inf/scientific range
+// reference stub: NaN / inf / -inf, fixed 6 decimals in
+// 0.0001..1e12, else 6-digit scientific (1.000000e13 style).
+use std;
+fn main() -> i64 {
+  let a: i64 = println_f64(0.0 / 0.0);
+  let b: i64 = println_f64(1.0 / 0.0);
+  let c: i64 = println_f64(10000000000000.0);
+  let d: i64 = println_f64(0.00001);
+  let e: i64 = println_f64(1.5);
+  return 42;
+}

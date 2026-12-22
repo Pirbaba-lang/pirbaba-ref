@@ -1,0 +1,28 @@
+// expect: run exit=42
+use std;
+fn main() -> i64 {
+  let mut total: i64 = 0;
+  let mut s: String = string_new();
+  let a0: i64 = string_init(&mut s);
+  if string_push_str(&mut s, "pir") == true { total = total + 1; }
+  if string_push_byte(&mut s, 98) == true { total = total + 1; }
+  if string_push_str(&mut s, "aba") == true { total = total + 1; }
+  if string_len(&s) == 7 { total = total + 1; }
+  if string_eq_str(&s, "pirbaba") == true { total = total + 1; }
+  match string_byte(&s, 0) { Some(b) => { if b == 112 { total = total + 1; } } None => { } }
+  match string_byte(&s, 7) { Some(b) => { } None => { total = total + 1; } }
+  if string_byte_at(&s, 3) == 98 { total = total + 1; }
+  if string_char_count(&s) == 7 { total = total + 1; }
+  match string_char_at(&s, 0) { Some(c) => { if char_code(c) == 112 { total = total + 1; } } None => { } }
+  if str_char_count("pirbaba") == 7 { total = total + 1; }
+  if string_utf8_valid(&s) == true { total = total + 1; }
+  match string_pop_byte(&mut s) { Some(b) => { if b == 97 { total = total + 1; } } None => { } }
+  if string_len(&s) == 6 { total = total + 1; }
+  let c: i64 = string_clear(&mut s);
+  if string_len(&s) == 0 { total = total + 1; }
+  if string_push_char(&mut s, 'x') == true { total = total + 1; }
+  if string_eq_str(&s, "x") == true { total = total + 1; }
+  let f: i64 = string_free(&mut s);
+  if total == 17 { return 42; }
+  return total;
+}

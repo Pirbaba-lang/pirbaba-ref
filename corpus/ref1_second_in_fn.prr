@@ -1,0 +1,19 @@
+// expect: run exit=42
+// REF-1 probe: second qualified match inside a helper function.
+enum Colour { Red, Green, Blue }
+fn score(c: Colour) -> i64 {
+  match c {
+    Colour::Blue => { return 2; }
+    _ => { return 0; }
+  }
+}
+fn main() -> i64 {
+  let a: Colour = Colour::Green;
+  let b: Colour = Colour::Blue;
+  let mut total: i64 = 0;
+  match a {
+    Colour::Green => { total = 40; }
+    _ => { total = 1; }
+  }
+  return total + score(b);
+}

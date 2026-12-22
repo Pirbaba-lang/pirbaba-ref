@@ -1,0 +1,7 @@
+// expect: run exit=42
+use module_helper as h;
+use module_helper::helper_add as jog;
+fn main() -> i64 {
+  let b: h::HelperBox = h::HelperBox { v: 2 };
+  return jog(40, b.v);
+}

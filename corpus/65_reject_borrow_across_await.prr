@@ -1,0 +1,8 @@
+// expect: reject
+async fn f() -> i64 {
+  let mut x: i64 = 1;
+  let r: &i64 = &x;
+  let y: i64 = await ready_task(1);
+  return *r + y;
+}
+fn main() -> i64 { return block_on(f()); }

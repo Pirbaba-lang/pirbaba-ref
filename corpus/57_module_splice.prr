@@ -1,0 +1,6 @@
+// expect: run exit=42
+use module_helper;
+fn main() -> i64 {
+  let b: HelperBox = HelperBox { v: 2 };
+  return helper_add(40, b.v);
+}

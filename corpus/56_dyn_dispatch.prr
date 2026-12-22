@@ -1,0 +1,27 @@
+// expect: run exit=42
+trait Shape {
+  fn area(&self) -> i64;
+  fn grow(&mut self) -> i64;
+}
+struct Square { side: i64 }
+struct Rect { w: i64, h: i64 }
+impl Shape for Square {
+  fn area(&self) -> i64 { return self.side * self.side; }
+  fn grow(&mut self) -> i64 { self.side = self.side + 1; return self.side; }
+}
+impl Shape for Rect {
+  fn area(&self) -> i64 { return self.w * self.h; }
+  fn grow(&mut self) -> i64 { self.w = self.w + 1; return self.w; }
+}
+fn area_of(d: &dyn Shape) -> i64 { return d.area(); }
+fn main() -> i64 {
+  let mut sq: Square = Square { side: 4 };
+  let mut rc: Rect = Rect { w: 5, h: 3 };
+  let d: &dyn Shape = &sq;
+  let mut total: i64 = d.area();
+  total = total + area_of(&rc);
+  let e: &mut dyn Shape = &mut sq;
+  let g: i64 = e.grow();
+  if total == 31 { if g == 5 { if sq.side == 5 { return 42; } } }
+  return 1;
+}

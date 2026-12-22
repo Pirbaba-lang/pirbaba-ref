@@ -1,0 +1,11 @@
+// expect: reject
+trait Shape { fn grow(&mut self) -> i64; }
+struct Square { side: i64 }
+impl Shape for Square {
+  fn grow(&mut self) -> i64 { self.side = self.side + 1; return self.side; }
+}
+fn main() -> i64 {
+  let mut sq: Square = Square { side: 5 };
+  let d: &dyn Shape = &sq;
+  return d.grow();
+}

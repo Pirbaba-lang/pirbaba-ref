@@ -1,0 +1,19 @@
+// expect: run exit=42
+use std;
+fn main() -> i64 {
+  let mut total: i64 = 0;
+  if math_sqrt(144.0) == 12.0 { total = total + 1; }
+  if math_pow(2.0, 10.0) == 1024.0 { total = total + 1; }
+  if math_abs(0.0 - 3.5) == 3.5 { total = total + 1; }
+  if math_floor(2.75) == 2.0 { total = total + 1; }
+  if math_floor(0.0 - 1.5) == 0.0 - 2.0 { total = total + 1; }
+  if math_ceil(2.25) == 3.0 { total = total + 1; }
+  if math_ceil(0.0 - 1.5) == 0.0 - 1.0 { total = total + 1; }
+  if math_pi() > 3.14159 { if math_pi() < 3.14160 { total = total + 1; } }
+  if math_e() > 2.71828 { if math_e() < 2.71829 { total = total + 1; } }
+  if math_fact(5.0) == 120.0 { total = total + 1; }
+  if math_sqrt(0.0 - 1.0) != math_sqrt(0.0 - 1.0) { total = total + 1; }
+  if cast::<i64>(math_sqrt(2.0) * 1000.0) == 1414 { total = total + 1; }
+  if total == 12 { return 42; }
+  return total;
+}

@@ -91,6 +91,8 @@ pub struct FnDecl {
     pub ret: Type,
     pub body: Option<Vec<Stmt>>,
     pub is_unsafe: bool,
+    pub is_async: bool,
+    pub is_inline: bool,
     pub line: usize,
 }
 
@@ -111,7 +113,18 @@ pub struct EnumDecl {
 #[derive(Debug, Clone)]
 pub struct TraitDecl {
     pub name: String,
+    pub supertraits: Vec<String>,
+    pub assoc_types: Vec<String>,
     pub methods: Vec<FnDecl>,
+}
+
+/// One `use`/`mod` splice import as written (LANGUAGE.md section 6).
+#[derive(Debug, Clone)]
+pub struct UseDecl {
+    pub path: Vec<String>,
+    pub alias: Option<String>,
+    pub is_mod: bool,
+    pub line: usize,
 }
 
 #[derive(Debug, Clone)]
@@ -130,8 +143,12 @@ pub struct Program {
     pub impls: Vec<ImplDecl>,
     pub consts: Vec<(String, Type, Expr)>,
     pub aliases: Vec<(String, Type)>,
-    pub uses: Vec<String>,
+    pub uses: Vec<UseDecl>,
     pub macros: Vec<String>,
+    /// Namespace aliases bound by `use helper as h;` after splicing:
+    /// (alias, module name). Spliced items keep their global names;
+    /// `h::name` resolves to the global `name`, a bare `h` is an error.
+    pub namespace_aliases: Vec<(String, String)>,
 }
 
 #[derive(Debug, Clone)]
@@ -222,7 +239,11 @@ pub enum Expr {
 pub fn pretty(prog: &Program) -> String {
     let mut out = String::new();
     for u in &prog.uses {
-        out.push_str(&format!("use {u};\n"));
+        let kw = if u.is_mod { "mod" } else { "use" };
+        match &u.alias {
+            Some(a) => out.push_str(&format!("{kw} {} as {a};\n", u.path.join("::"))),
+            None => out.push_str(&format!("{kw} {};\n", u.path.join("::"))),
+        }
     }
     for s in &prog.structs {
         out.push_str(&format!("struct {} {{\n", s.name));
@@ -280,7 +301,8 @@ fn pretty_fn(f: &FnDecl, indent: usize) -> String {
         })
         .collect();
     let mut out = format!(
-        "{pad}fn {}({}) -> {}",
+        "{pad}{}fn {}({}) -> {}",
+        if f.is_async { "async " } else { "" },
         f.name,
         params.join(", "),
         f.ret.name()

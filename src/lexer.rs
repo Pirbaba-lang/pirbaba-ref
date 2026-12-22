@@ -114,6 +114,9 @@ pub fn canonical(word: &str) -> Option<&'static str> {
         "str" | "lekha" | "লেখা" => "str",
         "String" | "nijlekha" | "নিজলেখা" => "String",
         "Vec" | "vektor" | "ভেক্টর" => "Vec",
+        "Map" | "manchitro" | "মানচিত্র" => "Map",
+        "Box" | "baksho" | "বাক্স" => "Box",
+        "Cell" | "ghor" | "ঘর" => "Cell",
         "Option" | "bikolpo" | "বিকল্প" => "Option",
         "Some" | "kichu" | "কিছু" => "Some",
         "None" | "nei" | "নেই" => "None",
@@ -124,6 +127,19 @@ pub fn canonical(word: &str) -> Option<&'static str> {
         "PartialEq" | "AngshikSoman" | "আংশিকসমান" => "PartialEq",
         "Debug" | "Dibag" | "ডিবাগ" => "Debug",
         "panic" | "panik" | "প্যানিক" => "panic",
+        // async surface (LANGUAGE.md section 8a table)
+        "Future" | "Bhabishyat" | "ভবিষ্যৎ" => "Future",
+        "Task" | "KajDol" | "কাজদল" => "Task",
+        "block_on" | "chaliye_dao" | "চালিয়ে_দাও" => "block_on",
+        "spawn_task" | "dol_chalu" | "দল_চালু" => "spawn_task",
+        "ready_task" | "prostut" | "প্রস্তুত" => "ready_task",
+        "sleep_task" | "ghumo" | "ঘুমো" => "sleep_task",
+        "yield_task" | "chharo" | "ছাড়ো" => "yield_task",
+        "cancel_task" | "kaj_batil" | "কাজ_বাতিল" => "cancel_task",
+        "select2" | "bachai2" | "বাছাই২" => "select2",
+        "select3" | "bachai3" | "বাছাই৩" => "select3",
+        "select4" | "bachai4" | "বাছাই৪" => "select4",
+        "forget" | "bhule_jao" | "ভুলে_যাও" => "forget",
         _ => return None,
     })
 }
@@ -171,6 +187,14 @@ pub fn is_reserved(word: &str) -> bool {
             | "self"
             | "len"
             | "panic"
+            // hard-reserved async names (LANGUAGE.md R23)
+            | "Future"
+            | "Task"
+            | "block_on"
+            | "spawn_task"
+            | "select2"
+            | "select3"
+            | "select4"
     )
 }
 

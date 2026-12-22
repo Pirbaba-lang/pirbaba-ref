@@ -30,8 +30,16 @@ Fixed items stay listed so the classification trail is auditable.
   undocumented in LANGUAGE.md/SOUNDNESS.md. Observed 0.12.0 output:
   `pirbaba-borrow-cert 1` / `compiler stage1` /
   `end loans <n> invalidations <n> joins <n> digest <n>`, plus fact
-  lines when loans exist. Full model re-check needs the fact-line
-  grammar and digest polynomial from the creator side.
+  lines when loans exist. Phase 2 update: the full model re-check
+  is implemented (`src/cert.rs`, [CERT.md](CERT.md)) from the
+  product checker's header/parser — the de facto spec per
+  SPEC_NOTES §4.1 — including digest, caps, closure, error rule,
+  and join LUB, with synthetic tamper tests and CI tamper checks on
+  the real corpus-20 cert. Still owed by the creator side: the
+  published grammar/digest, cert/checker/compiler versioning, the
+  name-hash function, join-field and live-completeness semantics,
+  and golden sample certs (full list in CERT.md). Until then the
+  grammar is checker-derived, not sample-observed.
 
 ## Segfault contrast (named cases)
 

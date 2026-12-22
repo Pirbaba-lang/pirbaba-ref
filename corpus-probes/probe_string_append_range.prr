@@ -1,0 +1,12 @@
+// probe: string_append_range exact signature/return (only the
+// (dst, src, ...) head is documented). Reference: diagnostic stub.
+use std;
+fn main() -> i64 {
+  let mut dst: String = string_new();
+  let mut src: String = string_new();
+  let a: i64 = string_init(&mut dst);
+  let b: i64 = string_init(&mut src);
+  let c: bool = string_push_str(&mut src, "pirbaba");
+  let r: i64 = string_append_range(&mut dst, &src, 0, 3);
+  return r;
+}

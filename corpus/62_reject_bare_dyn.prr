@@ -1,0 +1,11 @@
+// expect: reject
+trait Shape { fn area(&self) -> i64; }
+struct Square { side: i64 }
+impl Shape for Square {
+  fn area(&self) -> i64 { return self.side * self.side; }
+}
+fn main() -> i64 {
+  let sq: Square = Square { side: 5 };
+  let d: dyn Shape = &sq;
+  return d.area();
+}

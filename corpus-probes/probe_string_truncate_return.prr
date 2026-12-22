@@ -1,0 +1,11 @@
+// probe: string_truncate i64 result and len > current behaviour
+// reference stub: truncates, returns 0.
+use std;
+fn main() -> i64 {
+  let mut s: String = string_new();
+  let a: i64 = string_init(&mut s);
+  let b: bool = string_push_str(&mut s, "pirbaba");
+  let r: i64 = string_truncate(&mut s, 3);
+  if string_eq_str(&s, "pir") == true { return r; }
+  return 0 - 1;
+}

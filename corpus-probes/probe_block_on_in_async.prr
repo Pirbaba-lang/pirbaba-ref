@@ -1,0 +1,6 @@
+// probe: block_on inside an async fn. The reference rejects
+// (block_on is the sync driver; await is the async form);
+// LANGUAGE.md does not state this explicitly. Not in compare set.
+async fn f() -> i64 { return 1; }
+async fn g() -> i64 { return block_on(f()); }
+fn main() -> i64 { return block_on(g()); }

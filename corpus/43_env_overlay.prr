@@ -1,0 +1,22 @@
+// expect: run exit=42
+use std;
+fn main() -> i64 {
+  let mut total: i64 = 0;
+  let before: i64 = env_count();
+  if env_set("PIRBABA_REF_CORPUS", "yes") == true { total = total + 1; }
+  if env_has("PIRBABA_REF_CORPUS") == true { total = total + 1; }
+  if env_count() == before + 1 { total = total + 1; }
+  let mut out: String = string_new();
+  let a0: i64 = string_init(&mut out);
+  if env_get("PIRBABA_REF_CORPUS", &mut out) == true {
+    if string_eq_str(&out, "yes") == true { total = total + 1; }
+  }
+  if env_set("PIRBABA_REF_CORPUS", "no") == true { total = total + 1; }
+  if env_count() == before + 1 { total = total + 1; }
+  if env_remove("PIRBABA_REF_CORPUS") == true { total = total + 1; }
+  if env_has("PIRBABA_REF_CORPUS") == false { total = total + 1; }
+  if env_count() == before { total = total + 1; }
+  if env_remove("PIRBABA_REF_CORPUS") == false { total = total + 1; }
+  if total == 10 { return 42; }
+  return total;
+}

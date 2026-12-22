@@ -1,0 +1,21 @@
+// expect: run exit=42
+use std;
+fn main() -> i64 {
+  let mut total: i64 = 0;
+  let mut v: Vec<i64> = vec_new::<i64>();
+  let a0: i64 = vec_init(&mut v);
+  let p0: i64 = vec_push(&mut v, 10);
+  let p1: i64 = vec_push(&mut v, 20);
+  let p2: i64 = vec_push(&mut v, 30);
+  if vec_set(&mut v, 1, 22) == true { total = total + 1; }
+  if vec_set(&mut v, 9, 1) == false { total = total + 1; }
+  if vec_at(&v, 0) + vec_at(&v, 1) + vec_at(&v, 2) == 62 { total = total + 1; }
+  match vec_pop(&mut v) { Some(x) => { if x == 30 { total = total + 1; } } None => { } }
+  if vec_len(&v) == 2 { total = total + 1; }
+  let c: i64 = vec_clear(&mut v);
+  if vec_len(&v) == 0 { total = total + 1; }
+  match vec_pop(&mut v) { Some(x) => { } None => { total = total + 1; } }
+  let f: i64 = vec_free(&mut v);
+  if total == 7 { return 42; }
+  return total;
+}

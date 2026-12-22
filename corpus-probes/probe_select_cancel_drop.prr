@@ -1,0 +1,17 @@
+// probe: LANGUAGE.md section 8a select/cancel/drop-cancel.
+// Not in the compare set: these shapes may postdate Pirbaba 0.12.0.
+// Expected per LANGUAGE.md: run exit=42, stdout="task\n" (only the
+// completed task prints; cancelled and dropped tasks never run).
+use std;
+async fn mark(x: i64) -> i64 { println("task"); return x; }
+fn main() -> i64 {
+  let a: i64 = block_on(select2(yield_task(), ready_task(40)));
+  let t: Task<i64> = spawn_task(mark(9));
+  let c1: i64 = cancel_task(t);
+  let v: i64 = block_on(t);
+  { let dropped: Task<i64> = spawn_task(mark(9)); }
+  let u: Task<i64> = spawn_task(mark(3));
+  let w: i64 = block_on(u);
+  if c1 == 1 { if v == 0 - 1 { return a + w - 1; } }
+  return 1;
+}

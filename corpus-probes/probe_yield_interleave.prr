@@ -1,0 +1,24 @@
+// probe: yield interleaving order. Product ready-queue round-robin
+// is expected to print a1 b1 a2 b2; the reference's depth-first
+// driving prints a1 b1 b2 a2 (documented scheduling limit).
+// Not in the compare set until the product order is measured.
+use std;
+async fn a_task() -> i64 {
+  println("a1");
+  let y: i64 = await yield_task();
+  println("a2");
+  return y + 20;
+}
+async fn b_task() -> i64 {
+  println("b1");
+  let y: i64 = await yield_task();
+  println("b2");
+  return y + 22;
+}
+fn main() -> i64 {
+  let ta: Task<i64> = spawn_task(a_task());
+  let tb: Task<i64> = spawn_task(b_task());
+  let a: i64 = block_on(ta);
+  let b: i64 = block_on(tb);
+  return a + b;
+}

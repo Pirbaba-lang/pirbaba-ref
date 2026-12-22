@@ -143,20 +143,32 @@ impl Parser {
         self.skip_attributes()?;
         // visibility / qualifier prefixes
         let mut is_unsafe = false;
+        let mut is_async = false;
+        let mut is_inline = false;
         loop {
-            if self.eat_kw("pub") || self.eat_kw("priv") || self.eat_kw("inline") {
+            if self.eat_kw("pub") || self.eat_kw("priv") {
+                continue;
+            }
+            if self.eat_kw("inline") {
+                is_inline = true;
                 continue;
             }
             if self.eat_kw("unsafe") {
                 is_unsafe = true;
                 continue;
             }
-            if self.eat_kw("async") || self.eat_kw("extern") {
+            if self.eat_kw("async") {
+                is_async = true;
+                continue;
+            }
+            if self.eat_kw("extern") {
                 continue;
             }
             break;
         }
         if self.at_kw("use") || self.at_kw("mod") {
+            let line = self.peek().line;
+            let is_mod = self.at_kw("mod");
             self.bump();
             let mut path = vec![self.ident()?];
             while self.eat_sym("::") {
@@ -166,11 +178,18 @@ impl Parser {
                 }
                 path.push(self.ident()?);
             }
-            if self.eat_kw("as") {
-                let _ = self.ident()?;
-            }
+            let alias = if self.eat_kw("as") {
+                Some(self.ident()?)
+            } else {
+                None
+            };
             self.expect_sym(";")?;
-            prog.uses.push(path.join("::"));
+            prog.uses.push(UseDecl {
+                path,
+                alias,
+                is_mod,
+                line,
+            });
             return Ok(());
         }
         if self.at_kw("macro_rules") || self.at_kw("macro") {
@@ -285,10 +304,11 @@ impl Parser {
             self.bump();
             let name = self.ident()?;
             let _ = self.parse_generics()?;
+            let mut supertraits = Vec::new();
             if self.eat_sym(":") {
-                // supertraits
                 loop {
-                    let _ = self.parse_type()?;
+                    let t = self.parse_type()?;
+                    supertraits.push(base_name(&t));
                     if !self.eat_sym("+") {
                         break;
                     }
@@ -296,10 +316,11 @@ impl Parser {
             }
             self.expect_sym("{")?;
             let mut methods = Vec::new();
+            let mut assoc_types = Vec::new();
             while !self.at_sym("}") {
                 self.skip_attributes()?;
                 if self.eat_kw("type") {
-                    let _ = self.ident()?;
+                    assoc_types.push(self.ident()?);
                     if self.eat_sym("=") {
                         let _ = self.parse_type()?;
                     }
@@ -309,7 +330,12 @@ impl Parser {
                 methods.push(self.parse_fn()?);
             }
             self.expect_sym("}")?;
-            prog.traits.push(TraitDecl { name, methods });
+            prog.traits.push(TraitDecl {
+                name,
+                supertraits,
+                assoc_types,
+                methods,
+            });
             return Ok(());
         }
         if self.at_kw("impl") {
@@ -380,13 +406,17 @@ impl Parser {
         }
         if self.at_kw("decl") {
             self.bump();
-            let f = self.parse_fn()?;
+            let mut f = self.parse_fn()?;
+            f.is_async = f.is_async || is_async;
+            f.is_unsafe = f.is_unsafe || is_unsafe;
             prog.fns.push(f);
             return Ok(());
         }
         if self.at_kw("fn") {
             let mut f = self.parse_fn()?;
             f.is_unsafe = f.is_unsafe || is_unsafe;
+            f.is_async = f.is_async || is_async;
+            f.is_inline = f.is_inline || is_inline;
             prog.fns.push(f);
             return Ok(());
         }
@@ -494,15 +524,25 @@ impl Parser {
     fn parse_fn(&mut self) -> Result<FnDecl, Diag> {
         self.skip_attributes()?;
         let mut is_unsafe = false;
+        let mut is_async = false;
+        let mut is_inline = false;
         loop {
-            if self.eat_kw("pub") || self.eat_kw("priv") || self.eat_kw("inline") {
+            if self.eat_kw("pub") || self.eat_kw("priv") {
+                continue;
+            }
+            if self.eat_kw("inline") {
+                is_inline = true;
                 continue;
             }
             if self.eat_kw("unsafe") {
                 is_unsafe = true;
                 continue;
             }
-            if self.eat_kw("async") || self.eat_kw("const") {
+            if self.eat_kw("async") {
+                is_async = true;
+                continue;
+            }
+            if self.eat_kw("const") {
                 continue;
             }
             break;
@@ -601,6 +641,8 @@ impl Parser {
             ret,
             body,
             is_unsafe,
+            is_async,
+            is_inline,
             line,
         })
     }
@@ -815,11 +857,18 @@ impl Parser {
             return Ok(Stmt::Block(self.parse_block()?));
         }
         // use inside a block (e.g. macro-expanded): record and skip
-        if self.at_kw("use") {
+        if self.at_kw("use") || self.at_kw("mod") {
             self.bump();
             let mut path = vec![self.ident()?];
             while self.eat_sym("::") {
+                if self.eat_sym("*") {
+                    path.push("*".to_string());
+                    break;
+                }
                 path.push(self.ident()?);
+            }
+            if self.eat_kw("as") {
+                let _ = self.ident()?;
             }
             self.expect_sym(";")?;
             let _ = path;
@@ -1016,9 +1065,29 @@ impl Parser {
             let x = self.parse_unary()?;
             return Ok(Expr::Ref(Box::new(x), mutable));
         }
-        if self.eat_kw("await") {
-            let x = self.parse_unary()?;
-            return Ok(Expr::Unary("await".to_string(), Box::new(x)));
+        if self.at_kw("await") {
+            // `await` is contextual (LANGUAGE.md R23): a local named
+            // `await` wins in expression position. The parser has no
+            // scope table, so it uses the following token: an operator
+            // or terminator after `await` means it is the variable
+            // (`await + 2`, `await;`), anything else starts the awaited
+            // operand (`await fut`, `await ready_task(1)`). Known limit:
+            // `await -x` parses as the variable minus x.
+            let next_is_operator = matches!(
+                &self.peek2().tok,
+                Tok::Sym(s) if matches!(
+                    s.as_str(),
+                    "+" | "-" | "*" | "/" | "%" | "==" | "!=" | "<" | "<=" | ">"
+                        | ">=" | "&&" | "||" | "&" | "|" | "^" | "<<" | ">>" | ";"
+                        | "," | ")" | "]" | "}" | "=" | "+=" | "-=" | "*=" | "/="
+                        | "%=" | "." | "?" | ".." | "..=" | "=>"
+                )
+            ) || matches!(self.peek2().tok, Tok::Eof);
+            if !next_is_operator {
+                self.bump();
+                let x = self.parse_unary()?;
+                return Ok(Expr::Unary("await".to_string(), Box::new(x)));
+            }
         }
         self.parse_postfix()
     }
@@ -1273,13 +1342,13 @@ impl Parser {
                             self.bump();
                             path.push(self.ident()?);
                         }
-                        // struct literal Name { f: v } — only single capitalised
-                        // name and `{ ident :` lookahead, to avoid eating blocks
-                        if path.len() == 1
-                            && path[0]
-                                .chars()
-                                .next()
-                                .is_some_and(|c| c.is_uppercase() || (c as u32) >= 128)
+                        // struct literal Name { f: v } / alias::Name { f: v }
+                        // — capitalised last segment and `{ ident :`
+                        // lookahead, to avoid eating blocks
+                        if path
+                            .last()
+                            .and_then(|n| n.chars().next())
+                            .is_some_and(|c| c.is_uppercase() || (c as u32) >= 128)
                             && self.at_sym("{")
                             && self.struct_lit_ahead()
                         {
@@ -1295,7 +1364,8 @@ impl Parser {
                                 }
                             }
                             self.expect_sym("}")?;
-                            return Ok(Expr::StructLit(path[0].clone(), fields));
+                            let struct_name = path.last().cloned().unwrap_or_default();
+                            return Ok(Expr::StructLit(struct_name, fields));
                         }
                         if path.len() == 1 {
                             Ok(Expr::Name(path.into_iter().next().unwrap()))
@@ -1501,6 +1571,19 @@ pub fn parse_source(src: &str) -> Result<Program, Diag> {
     Parser::new(toks).parse_program()
 }
 
+/// Parse one file of a multi-file splice without clearing macro
+/// definitions captured from files parsed earlier in the splice.
+/// The module loader clears once, then parses entry + imports.
+pub fn parse_source_in_splice(src: &str) -> Result<Program, Diag> {
+    let toks = crate::lexer::lex(src)?;
+    Parser::new(toks).parse_program()
+}
+
+/// Clear macro definitions captured by earlier parses.
+pub fn clear_macro_defs() {
+    MACRO_DEFS.with(|d| d.borrow_mut().clear());
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1532,5 +1615,51 @@ mod tests {
             let _ = parse_source(src); // must not panic; Ok or Err both fine here
         }
         assert!(parse_source("fn main() -> i64 { let let: i64 = 1; return 0; }").is_err());
+    }
+
+    #[test]
+    fn parses_async_dyn_and_use_alias_trilingual() {
+        let en = "async fn f(x: i64) -> i64 { let y: i64 = await ready_task(x); return y; }
+                  trait Shape: Named { type Item; fn area(&self) -> i64; }
+                  fn g(d: &mut dyn Shape) -> i64 { return d.area(); }
+                  use helper as h;
+                  use helper::item as renamed;
+                  fn main() -> i64 { return block_on(f(1)); }";
+        let prog = parse_source(en).unwrap();
+        assert!(prog.fns[0].is_async);
+        assert_eq!(prog.traits[0].supertraits, vec!["Named".to_string()]);
+        assert_eq!(prog.traits[0].assoc_types, vec!["Item".to_string()]);
+        assert_eq!(prog.uses.len(), 2);
+        assert_eq!(prog.uses[0].alias.as_deref(), Some("h"));
+        assert_eq!(
+            prog.uses[1].path,
+            vec!["helper".to_string(), "item".to_string()]
+        );
+        let bl = "ekshathe kaj f(x: songkhya) -> songkhya { dhoro y: songkhya = opekkha prostut(x); ferot y; }
+                  kaj mul() -> songkhya { ferot chaliye_dao(f(1)); }";
+        let prog = parse_source(bl).unwrap();
+        assert!(prog.fns[0].is_async);
+        assert_eq!(prog.fns[1].name, "main");
+        let bn = "একসাথে কাজ f(x: সংখ্যা) -> সংখ্যা { ধরো y: সংখ্যা = অপেক্ষা প্রস্তুত(x); ফেরত y; }
+                  কাজ মূল() -> সংখ্যা { ফেরত চালিয়ে_দাও(f(১)); }";
+        let prog = parse_source(bn).unwrap();
+        assert!(prog.fns[0].is_async);
+    }
+
+    #[test]
+    fn await_as_local_name_still_parses() {
+        let src = "fn main() -> i64 { let mut await: i64 = 40; await = await + 2; return await; }";
+        assert!(parse_source(src).is_ok());
+        for src in [
+            "async fn",
+            "async fn f( -> i64 { }",
+            "fn main() -> i64 { return await; }",
+            "fn g(d: &dyn) -> i64 { return 0; }",
+            "use ;",
+            "use helper as;",
+            "trait T: { }",
+        ] {
+            let _ = parse_source(src); // diag, never panic
+        }
     }
 }

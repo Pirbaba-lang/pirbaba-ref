@@ -1,0 +1,4 @@
+// Module-splice fixture for 42_module_splice.prr / 52_module_alias.prr.
+// Not a corpus case itself (compare skips *_helper.prr).
+fn helper_add(a: i64, b: i64) -> i64 { return a + b; }
+struct HelperBox { v: i64 }

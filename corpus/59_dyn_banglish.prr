@@ -1,0 +1,27 @@
+// expect: run exit=42
+gun Akar {
+  kaj khetrofol(&ami) -> songkhya;
+  kaj barao(&bodlano ami) -> songkhya;
+}
+kathamo Borgo { bahu: songkhya }
+kathamo Ayoto { prostho: songkhya, uchchota: songkhya }
+bastobayon Akar jonno Borgo {
+  kaj khetrofol(&ami) -> songkhya { ferot ami.bahu * ami.bahu; }
+  kaj barao(&bodlano ami) -> songkhya { ami.bahu = ami.bahu + 1; ferot ami.bahu; }
+}
+bastobayon Akar jonno Ayoto {
+  kaj khetrofol(&ami) -> songkhya { ferot ami.prostho * ami.uchchota; }
+  kaj barao(&bodlano ami) -> songkhya { ami.prostho = ami.prostho + 1; ferot ami.prostho; }
+}
+kaj mot(d: &choloman Akar) -> songkhya { ferot d.khetrofol(); }
+kaj mul() -> songkhya {
+  dhoro bodlano b: Borgo = Borgo { bahu: 4 };
+  dhoro bodlano a: Ayoto = Ayoto { prostho: 5, uchchota: 3 };
+  dhoro d: &choloman Akar = &b;
+  dhoro bodlano mot_khetro: songkhya = d.khetrofol();
+  mot_khetro = mot_khetro + mot(&a);
+  dhoro e: &bodlano choloman Akar = &bodlano b;
+  dhoro g: songkhya = e.barao();
+  jodi mot_khetro == 31 { jodi g == 5 { jodi b.bahu == 5 { ferot 42; } } }
+  ferot 1;
+}

@@ -1,0 +1,10 @@
+// probe: sleep_task/yield_task return values (ms / 0) and virtual
+// time. Not in the compare set: not exercised by shipped examples.
+// Expected per LANGUAGE.md: run exit=42.
+async fn f() -> i64 {
+  let a: i64 = await yield_task();
+  let b: i64 = await sleep_task(7);
+  let c: i64 = await ready_task(35);
+  return a + b + c;
+}
+fn main() -> i64 { return block_on(f()); }

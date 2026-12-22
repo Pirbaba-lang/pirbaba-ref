@@ -1,0 +1,14 @@
+// probe: env_vars append-vs-replace, entry order, Ok value;
+// env_generation initial value; env_get miss clears out?
+// reference stub: appends sorted NAME=value, Ok = entries appended,
+// generation starts at 0, miss leaves out unchanged.
+use std;
+fn main() -> i64 {
+  let gen0: i64 = env_generation();
+  let mut vars: Vec<String> = vec_new::<String>();
+  let a: i64 = vec_init(&mut vars);
+  match env_vars(&mut vars) {
+    Ok(n) => { return n; }
+    Err(e) => { return 0 - 1; }
+  }
+}

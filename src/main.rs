@@ -1,4 +1,5 @@
-//! pirbaba-ref CLI: check / run / ast / compare / cert-verify.
+//! pirbaba-ref CLI: check / run / run-ir / ast / ir / compare /
+//! cert-verify / fuzz / parse-fuzz.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -12,24 +13,30 @@ fn main() {
 }
 
 fn real_main(args: &[String]) -> i32 {
+    if args.len() < 2 {
+        eprintln!(
+            "usage: pirbaba-ref <check|run|ast|compare|cert-verify> <file-or-dir> [--pirbaba <path>]\n       pirbaba-ref fuzz --seed N --count M [--pirbaba <path>] [--out <dir>] [--strict]\n       pirbaba-ref parse-fuzz --seed N --count M [--corpus <dir>]"
+        );
+        return 2;
+    }
+    // Flag-only subcommands (no positional target).
+    match args[1].as_str() {
+        "fuzz" => return fuzz_cmd(&args[2..]),
+        "parse-fuzz" => return parse_fuzz_cmd(&args[2..]),
+        _ => {}
+    }
     if args.len() < 3 {
         eprintln!(
-            "usage: pirbaba-ref <check|run|ast|compare|cert-verify> <file-or-dir> [--pirbaba <path>]"
+            "usage: pirbaba-ref <check|run|run-ir|ast|ir|compare|cert-verify> \
+             <file-or-dir> [--pirbaba <path>]"
         );
         return 2;
     }
     let cmd = args[1].as_str();
     let target = &args[2];
     match cmd {
-        "check" | "run" | "ast" => {
-            let src = match std::fs::read_to_string(target) {
-                Ok(s) => s,
-                Err(e) => {
-                    eprintln!("cannot read {target}: {e}");
-                    return 2;
-                }
-            };
-            match pirbaba_ref::check_source(&src) {
+        "check" | "run" | "run-ir" | "ast" | "ir" => {
+            match pirbaba_ref::check_file(Path::new(target)) {
                 Ok(prog) => {
                     if cmd == "ast" {
                         print!("{}", pirbaba_ref::ast::pretty(&prog));
@@ -37,6 +44,28 @@ fn real_main(args: &[String]) -> i32 {
                     } else if cmd == "check" {
                         println!("accept: {target}");
                         0
+                    } else if cmd == "ir" || cmd == "run-ir" {
+                        match pirbaba_ref::ir::lower(&prog) {
+                            Ok(module) => {
+                                if cmd == "ir" {
+                                    print!("{}", pirbaba_ref::ir::pretty(&module));
+                                    0
+                                } else {
+                                    let result = pirbaba_ref::ir::run_module(&module);
+                                    print!("{}", result.stdout);
+                                    if let Some(trap) = result.trap {
+                                        eprintln!("trap: {trap}");
+                                    }
+                                    result.exit_code as i32
+                                }
+                            }
+                            Err(diags) => {
+                                for d in &diags {
+                                    eprintln!("{target}: {d}");
+                                }
+                                1
+                            }
+                        }
                     } else {
                         let result = pirbaba_ref::interp::run(&prog);
                         print!("{}", result.stdout);
@@ -55,25 +84,46 @@ fn real_main(args: &[String]) -> i32 {
             }
         }
         "cert-verify" => {
-            let text = match std::fs::read_to_string(target) {
-                Ok(s) => s,
+            // Exit codes mirror the product checker
+            // (tools/borrow_cert_check.prr): 42 = valid,
+            // 1 = invalid (reasons on stderr), 2 = usage/IO error.
+            if args.len() != 3 {
+                eprintln!("usage: pirbaba-ref cert-verify <file.borrow-cert>");
+                return 2;
+            }
+            let bytes = match std::fs::read(target) {
+                Ok(b) => b,
                 Err(e) => {
                     eprintln!("cannot read {target}: {e}");
                     return 2;
                 }
             };
+            let text = match String::from_utf8(bytes) {
+                Ok(s) => s,
+                Err(_) => {
+                    eprintln!("invalid: certificate is not valid UTF-8 text");
+                    return 1;
+                }
+            };
             let report = pirbaba_ref::cert::verify_cert(&text);
             println!("certificate lines: {}", report.lines);
+            if let Some(compiler) = &report.compiler {
+                println!("compiler: {compiler}");
+            }
             for (cat, n) in &report.categories {
                 println!("  {cat}: {n}");
             }
-            println!("digest line present: {}", report.has_digest_line);
-            for p in &report.problems {
-                println!("problem: {p}");
-            }
-            if report.problems.is_empty() {
-                0
+            println!("digest ok: {}", report.digest_ok);
+            if report.is_valid() {
+                println!(
+                    "valid borrow cert: loans {} invalidations {} joins {}",
+                    report.loans, report.invalidations, report.joins
+                );
+                42
             } else {
+                for p in &report.problems {
+                    eprintln!("invalid: {p}");
+                }
                 1
             }
         }
@@ -110,75 +160,106 @@ struct Outcome {
     signal: Option<i32>,
     stdout: String,
     note: String,
+    timed_out: bool,
+    panicked: bool,
+}
+
+impl Outcome {
+    fn simple(accepted: bool, note: String) -> Self {
+        Outcome {
+            accepted,
+            exit_code: None,
+            signal: None,
+            stdout: String::new(),
+            note,
+            timed_out: false,
+            panicked: false,
+        }
+    }
+
+    fn to_side(&self) -> pirbaba_ref::fuzzgen::SideOutcome {
+        pirbaba_ref::fuzzgen::SideOutcome {
+            accepted: self.accepted,
+            exit_code: self.exit_code,
+            signal: self.signal,
+            stdout: self.stdout.clone(),
+            timed_out: self.timed_out,
+            panicked: self.panicked,
+            note: self.note.clone(),
+        }
+    }
 }
 
 fn run_with_timeout(mut cmd: Command, secs: u64) -> Outcome {
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = match cmd.spawn() {
         Ok(c) => c,
-        Err(e) => {
-            return Outcome {
-                accepted: false,
-                exit_code: None,
-                signal: None,
-                stdout: String::new(),
-                note: format!("spawn failed: {e}"),
-            }
-        }
+        Err(e) => return Outcome::simple(false, format!("spawn failed: {e}")),
     };
+    // Drain both pipes on threads: reading only after exit deadlocks
+    // against a child that fills the pipe buffer (chatty compiler
+    // diagnostics, or a generated program printing in a loop).
+    let out_thread = child.stdout.take().map(|mut so| {
+        std::thread::spawn(move || {
+            let mut buf = String::new();
+            let _ = so.read_to_string(&mut buf);
+            buf
+        })
+    });
+    let err_thread = child.stderr.take().map(|mut se| {
+        std::thread::spawn(move || {
+            let mut buf = String::new();
+            let _ = se.read_to_string(&mut buf);
+            buf
+        })
+    });
     let start = Instant::now();
-    loop {
+    let (status, timed_out) = loop {
         match child.try_wait() {
-            Ok(Some(status)) => {
-                let mut out = String::new();
-                if let Some(mut so) = child.stdout.take() {
-                    let _ = so.read_to_string(&mut out);
-                }
-                #[cfg(unix)]
-                let signal = {
-                    use std::os::unix::process::ExitStatusExt;
-                    status.signal()
-                };
-                #[cfg(not(unix))]
-                let signal = None;
-                return Outcome {
-                    accepted: status.success() || status.code().is_some(),
-                    exit_code: status.code(),
-                    signal,
-                    stdout: out,
-                    note: String::new(),
-                };
-            }
+            Ok(Some(status)) => break (Some(status), false),
             Ok(None) => {
                 if start.elapsed() > Duration::from_secs(secs) {
                     let _ = child.kill();
-                    let _ = child.wait();
-                    return Outcome {
-                        accepted: false,
-                        exit_code: None,
-                        signal: None,
-                        stdout: String::new(),
-                        note: format!("timeout after {secs}s"),
-                    };
+                    break (child.wait().ok(), true);
                 }
-                std::thread::sleep(Duration::from_millis(20));
+                std::thread::sleep(Duration::from_millis(10));
             }
-            Err(e) => {
-                return Outcome {
-                    accepted: false,
-                    exit_code: None,
-                    signal: None,
-                    stdout: String::new(),
-                    note: format!("wait failed: {e}"),
-                }
-            }
+            Err(e) => return Outcome::simple(false, format!("wait failed: {e}")),
         }
+    };
+    let stdout = out_thread.and_then(|t| t.join().ok()).unwrap_or_default();
+    let _stderr = err_thread.and_then(|t| t.join().ok()).unwrap_or_default();
+    if timed_out {
+        let mut o = Outcome::simple(false, format!("timeout after {secs}s"));
+        o.timed_out = true;
+        o.stdout = stdout;
+        return o;
+    }
+    let status = match status {
+        Some(s) => s,
+        None => return Outcome::simple(false, "wait returned no status".to_string()),
+    };
+    #[cfg(unix)]
+    let signal = {
+        use std::os::unix::process::ExitStatusExt;
+        status.signal()
+    };
+    #[cfg(not(unix))]
+    let signal = None;
+    Outcome {
+        accepted: status.success() || status.code().is_some(),
+        exit_code: status.code(),
+        signal,
+        stdout,
+        note: String::new(),
+        timed_out: false,
+        panicked: false,
     }
 }
 
-fn ref_outcome(src: &str) -> Outcome {
-    let src_owned = src.to_string();
-    let result = std::panic::catch_unwind(move || match pirbaba_ref::check_source(&src_owned) {
+fn ref_outcome(file: &Path) -> Outcome {
+    let file_owned = file.to_path_buf();
+    let result = std::panic::catch_unwind(move || match pirbaba_ref::check_file(&file_owned) {
         Ok(prog) => {
             let run = pirbaba_ref::interp::run(&prog);
             Outcome {
@@ -187,63 +268,69 @@ fn ref_outcome(src: &str) -> Outcome {
                 signal: None,
                 stdout: run.stdout,
                 note: run.trap.unwrap_or_default(),
+                timed_out: false,
+                panicked: false,
             }
         }
-        Err(diags) => Outcome {
-            accepted: false,
-            exit_code: None,
-            signal: None,
-            stdout: String::new(),
-            note: diags
+        Err(diags) => Outcome::simple(
+            false,
+            diags
                 .first()
                 .map(|d| d.msg.clone())
                 .unwrap_or_else(|| "reject".to_string()),
-        },
+        ),
     });
     match result {
         Ok(o) => o,
-        Err(_) => Outcome {
-            accepted: false,
-            exit_code: None,
-            signal: Some(-1),
-            stdout: String::new(),
-            note: "REFERENCE PANICKED (reference bug)".to_string(),
-        },
+        Err(_) => {
+            let mut o = Outcome::simple(false, "REFERENCE PANICKED (reference bug)".to_string());
+            o.signal = Some(-1);
+            o.panicked = true;
+            o
+        }
     }
 }
 
-fn pirbaba_outcome(pirbaba: &str, file: &Path, tmp: &Path) -> Outcome {
+fn pirbaba_outcome(
+    pirbaba: &str,
+    file: &Path,
+    tmp: &Path,
+    build_secs: u64,
+    run_secs: u64,
+) -> Outcome {
     let out_bin: PathBuf = tmp.join("prog");
     let _ = std::fs::remove_file(&out_bin);
     let mut build = Command::new(pirbaba);
     build.arg("build").arg(file).arg(&out_bin);
-    let build_out = run_with_timeout(build, 30);
+    let build_out = run_with_timeout(build, build_secs);
+    if build_out.timed_out {
+        let mut o = Outcome::simple(false, format!("compiler {}", build_out.note));
+        o.timed_out = true;
+        return o;
+    }
     if build_out.signal.is_some() {
-        return Outcome {
-            accepted: false,
-            exit_code: None,
-            signal: build_out.signal,
-            stdout: String::new(),
-            note: format!("compiler killed by signal {:?}", build_out.signal),
-        };
+        let mut o = Outcome::simple(
+            false,
+            format!("compiler killed by signal {:?}", build_out.signal),
+        );
+        o.signal = build_out.signal;
+        return o;
     }
     if build_out.exit_code != Some(0) {
-        return Outcome {
-            accepted: false,
-            exit_code: build_out.exit_code,
-            signal: None,
-            stdout: String::new(),
-            note: "compile rejected".to_string(),
-        };
+        let mut o = Outcome::simple(false, "compile rejected".to_string());
+        o.exit_code = build_out.exit_code;
+        return o;
     }
     let run = Command::new(&out_bin);
-    let run_out = run_with_timeout(run, 10);
+    let run_out = run_with_timeout(run, run_secs);
     Outcome {
         accepted: true,
         exit_code: run_out.exit_code,
         signal: run_out.signal,
         stdout: run_out.stdout,
         note: run_out.note,
+        timed_out: run_out.timed_out,
+        panicked: false,
     }
 }
 
@@ -253,7 +340,13 @@ fn compare(corpus: &Path, pirbaba: &str) -> i32 {
         Ok(entries) => {
             for entry in entries.flatten() {
                 let path = entry.path();
-                if path.extension().map(|e| e == "prr").unwrap_or(false) {
+                // `*_helper.prr` files are module-splice fixtures for
+                // a corpus entry, not corpus cases themselves.
+                let is_helper = path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().ends_with("_helper.prr"))
+                    .unwrap_or(false);
+                if !is_helper && path.extension().map(|e| e == "prr").unwrap_or(false) {
                     files.push(path);
                 }
             }
@@ -279,10 +372,9 @@ fn compare(corpus: &Path, pirbaba: &str) -> i32 {
             .file_name()
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_default();
-        let src = std::fs::read_to_string(file).unwrap_or_default();
         let is_contrast = name.starts_with("segfault_");
-        let r = ref_outcome(&src);
-        let p = pirbaba_outcome(pirbaba, file, &tmp);
+        let r = ref_outcome(file);
+        let p = pirbaba_outcome(pirbaba, file, &tmp, 30, 10);
         let describe = |o: &Outcome| -> String {
             if let Some(sig) = o.signal {
                 format!("SIGNAL {sig}")
@@ -343,5 +435,309 @@ fn compare(corpus: &Path, pirbaba: &str) -> i32 {
         diverge,
         contrast
     );
+    0
+}
+
+// ---------------------------------------------------------------------
+// Differential fuzzing (Phase 2, worker B).
+//
+// Cost model: the reference side runs in-process (microseconds per
+// program); the Pirbaba side costs one `pirbaba build` + one run per
+// program and dominates wall time. Assuming ~0.2-1.0s per build on a
+// CI runner, count=300 is ~1-5 minutes; count=2000 is a manual /
+// workflow_dispatch run (~7-35 minutes). There is no batch-compile
+// mode in released Pirbaba 0.12.0, so programs are built one by one;
+// if a future Pirbaba gains one, this loop is the place to use it.
+//
+// Exit-code policy (documented for CI): divergences are findings,
+// not CI failures — exit 0 with a printed summary and repro files.
+// Exit 1 only when the reference itself panics (ref-bug class), or
+// with --strict, on any divergence. Usage/IO errors exit 2.
+// ---------------------------------------------------------------------
+
+struct FuzzArgs {
+    seed: u64,
+    count: usize,
+    pirbaba: Option<String>,
+    out: PathBuf,
+    build_secs: u64,
+    run_secs: u64,
+    strict: bool,
+}
+
+/// Parse `--name value` / `--flag` pairs. Unknown flags are an error
+/// (exit 2), never silently ignored.
+fn flag_value<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
+    args.windows(2)
+        .find(|w| w[0] == name)
+        .map(|w| w[1].as_str())
+}
+
+fn parse_u64_flag(args: &[String], name: &str, default: u64) -> Result<u64, String> {
+    match flag_value(args, name) {
+        None => Ok(default),
+        Some(v) => v
+            .parse::<u64>()
+            .map_err(|_| format!("{name} needs a non-negative integer, got `{v}`")),
+    }
+}
+
+fn check_known_flags(args: &[String], known: &[&str]) -> Result<(), String> {
+    let mut i = 0;
+    while i < args.len() {
+        let a = &args[i];
+        if known.contains(&a.as_str()) {
+            // Value-taking flags consume the next argument; boolean
+            // flags (--strict) are listed with a trailing `!`.
+            if i + 1 >= args.len() {
+                return Err(format!("{a} needs a value"));
+            }
+            i += 2;
+        } else if known
+            .iter()
+            .any(|k| k.strip_suffix('!') == Some(a.as_str()))
+        {
+            i += 1;
+        } else {
+            return Err(format!("unknown argument `{a}`"));
+        }
+    }
+    Ok(())
+}
+
+fn fuzz_cmd(args: &[String]) -> i32 {
+    let known = [
+        "--seed",
+        "--count",
+        "--pirbaba",
+        "--out",
+        "--build-timeout-secs",
+        "--run-timeout-secs",
+        "--strict!",
+    ];
+    if let Err(e) = check_known_flags(args, &known) {
+        eprintln!("fuzz: {e}");
+        return 2;
+    }
+    let parsed = (|| -> Result<FuzzArgs, String> {
+        Ok(FuzzArgs {
+            seed: parse_u64_flag(args, "--seed", 1)?,
+            count: parse_u64_flag(args, "--count", 300)? as usize,
+            pirbaba: flag_value(args, "--pirbaba").map(str::to_string),
+            out: flag_value(args, "--out")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("fuzz-out")),
+            build_secs: parse_u64_flag(args, "--build-timeout-secs", 10)?,
+            run_secs: parse_u64_flag(args, "--run-timeout-secs", 5)?,
+            strict: args.iter().any(|a| a == "--strict"),
+        })
+    })();
+    let opts = match parsed {
+        Ok(o) => o,
+        Err(e) => {
+            eprintln!("fuzz: {e}");
+            return 2;
+        }
+    };
+    run_fuzz(&opts)
+}
+
+fn run_fuzz(opts: &FuzzArgs) -> i32 {
+    use pirbaba_ref::fuzzgen::{classify, generate, Class, Expect};
+    let programs = generate(opts.seed, opts.count);
+    if let Err(e) = std::fs::create_dir_all(&opts.out) {
+        eprintln!("fuzz: cannot create out dir {}: {e}", opts.out.display());
+        return 2;
+    }
+    let work = opts.out.join("work");
+    if let Err(e) = std::fs::create_dir_all(&work) {
+        eprintln!("fuzz: cannot create work dir {}: {e}", work.display());
+        return 2;
+    }
+    let started = Instant::now();
+    let mut counts: Vec<(Class, usize)> = Vec::new();
+    let mut shape_divergences: Vec<(&'static str, usize)> = Vec::new();
+    let mut ref_expectation_mismatches = 0usize;
+    let mut repro_files = 0usize;
+    for prog in &programs {
+        // Reference first (in-process, cheap); Pirbaba build is the
+        // expensive side and only runs when a binary was given.
+        let r = ref_outcome(&prog.source);
+        let ref_matches_expect = match prog.expect {
+            Expect::Run => r.accepted && !r.panicked,
+            Expect::Reject => !r.accepted && !r.panicked,
+        };
+        if !ref_matches_expect {
+            ref_expectation_mismatches += 1;
+        }
+        let Some(pirbaba) = &opts.pirbaba else {
+            continue;
+        };
+        let file = work.join("case.prr");
+        if let Err(e) = std::fs::write(&file, &prog.source) {
+            eprintln!("fuzz: cannot write {}: {e}", file.display());
+            return 2;
+        }
+        let p = pirbaba_outcome(pirbaba, &file, &work, opts.build_secs, opts.run_secs);
+        let (class, reason) = classify(prog.expect, &r.to_side(), &p.to_side());
+        match counts.iter_mut().find(|(c, _)| *c == class) {
+            Some((_, n)) => *n += 1,
+            None => counts.push((class, 1)),
+        }
+        if class.is_divergence() {
+            match shape_divergences.iter_mut().find(|(s, _)| *s == prog.shape) {
+                Some((_, n)) => *n += 1,
+                None => shape_divergences.push((prog.shape, 1)),
+            }
+            let stem = format!(
+                "seed{}-{:05}-{}-{}",
+                opts.seed,
+                prog.index,
+                prog.shape,
+                class.as_str()
+            );
+            let repro = opts.out.join(format!("{stem}.prr"));
+            let sidecar = opts.out.join(format!("{stem}.txt"));
+            let report = format!(
+                "seed={} index={} shape={} expect={}\nclass={} reason={}\n\
+                 ref: {} note={:?} stdout={:?}\n\
+                 pirbaba: {} note={:?} stdout={:?}\n\
+                 reproduce: pirbaba-ref fuzz --seed {} --count {} --pirbaba <path>\n",
+                opts.seed,
+                prog.index,
+                prog.shape,
+                prog.expect.as_str(),
+                class.as_str(),
+                reason,
+                r.to_side().describe(),
+                r.note,
+                r.stdout,
+                p.to_side().describe(),
+                p.note,
+                p.stdout,
+                opts.seed,
+                prog.index + 1,
+            );
+            if std::fs::write(&repro, &prog.source).is_ok()
+                && std::fs::write(&sidecar, report).is_ok()
+            {
+                repro_files += 1;
+            }
+        }
+    }
+    let elapsed = started.elapsed().as_secs_f64();
+    println!(
+        "fuzz seed={} count={} pirbaba={} elapsed={:.1}s",
+        opts.seed,
+        opts.count,
+        opts.pirbaba.as_deref().unwrap_or("(ref-only)"),
+        elapsed
+    );
+    println!("ref-expectation-mismatches={ref_expectation_mismatches}");
+    let mut divergences = 0usize;
+    let mut ref_bugs = 0usize;
+    for class in [
+        Class::Agree,
+        Class::PirbabaBugCandidate,
+        Class::RefBug,
+        Class::SpecAmbiguity,
+        Class::Timeout,
+    ] {
+        let n = counts
+            .iter()
+            .find(|(c, _)| *c == class)
+            .map(|(_, n)| *n)
+            .unwrap_or(0);
+        println!("  {}={n}", class.as_str());
+        if class.is_divergence() {
+            divergences += n;
+        }
+        if class == Class::RefBug {
+            ref_bugs = n;
+        }
+    }
+    if !shape_divergences.is_empty() {
+        shape_divergences.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+        println!("divergences by shape:");
+        for (shape, n) in &shape_divergences {
+            println!("  {shape}={n}");
+        }
+    }
+    println!(
+        "repro files: {repro_files} in {} (one .prr + .txt per divergence)",
+        opts.out.display()
+    );
+    if ref_bugs > 0 {
+        println!("FAIL: reference bug(s) found (ref-bug class)");
+        return 1;
+    }
+    if opts.pirbaba.is_none() && ref_expectation_mismatches > 0 {
+        println!("FAIL: reference disagrees with generator expectation (ref-only mode)");
+        return 1;
+    }
+    if opts.strict && divergences > 0 {
+        println!("FAIL: --strict and {divergences} divergence(s) found");
+        return 1;
+    }
+    0
+}
+
+fn parse_fuzz_cmd(args: &[String]) -> i32 {
+    let known = ["--seed", "--count", "--corpus"];
+    if let Err(e) = check_known_flags(args, &known) {
+        eprintln!("parse-fuzz: {e}");
+        return 2;
+    }
+    let seed = match parse_u64_flag(args, "--seed", 1) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("parse-fuzz: {e}");
+            return 2;
+        }
+    };
+    let count = match parse_u64_flag(args, "--count", 5000) {
+        Ok(v) => v as usize,
+        Err(e) => {
+            eprintln!("parse-fuzz: {e}");
+            return 2;
+        }
+    };
+    let corpus = flag_value(args, "--corpus").unwrap_or("corpus");
+    // Seed programs: every .prr in the corpus dir, sorted for
+    // determinism. A missing dir degrades to token-soup/random only.
+    let mut seed_sources: Vec<String> = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(corpus) {
+        let mut paths: Vec<PathBuf> = entries
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|e| e == "prr"))
+            .collect();
+        paths.sort();
+        for path in paths {
+            if let Ok(src) = std::fs::read_to_string(&path) {
+                seed_sources.push(src);
+            }
+        }
+    }
+    let seeds: Vec<&str> = seed_sources.iter().map(String::as_str).collect();
+    let started = Instant::now();
+    let summary = pirbaba_ref::fuzzgen::parse_fuzz(seed, count, &seeds);
+    println!(
+        "parse-fuzz seed={seed} count={count} corpus-seeds={} elapsed={:.1}s",
+        seeds.len(),
+        started.elapsed().as_secs_f64()
+    );
+    println!(
+        "  accepted={} rejected={} panicked={}",
+        summary.accepted, summary.rejected, summary.panicked
+    );
+    if let Some((index, input)) = &summary.first_panic {
+        println!(
+            "FAIL: reference panicked on mutated input index={index} ({} bytes): {:?}",
+            input.len(),
+            String::from_utf8_lossy(input)
+        );
+        return 1;
+    }
     0
 }

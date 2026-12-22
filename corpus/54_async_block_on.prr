@@ -1,0 +1,12 @@
+// expect: run exit=42
+async fn add_later(x: i64) -> i64 {
+  let y: i64 = await ready_task(x + 1);
+  return y * 2;
+}
+fn main() -> i64 {
+  let fut: Future<i64> = add_later(10);
+  let c: i64 = block_on(fut);
+  let t: Task<i64> = spawn_task(add_later(1));
+  let d: i64 = block_on(t);
+  return c + d + 16;
+}

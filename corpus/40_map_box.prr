@@ -1,0 +1,29 @@
+// expect: run exit=42
+use std;
+fn main() -> i64 {
+  let mut total: i64 = 0;
+  let mut m: Map<i64, i64> = map_new::<i64, i64>();
+  let a0: i64 = map_init(&mut m);
+  if map_put(&mut m, 7, 42) == true { total = total + 1; }
+  if map_put(&mut m, 7, 43) == true { total = total + 1; }
+  if map_put(&mut m, 8, 1) == true { total = total + 1; }
+  if map_len(&m) == 2 { total = total + 1; }
+  match map_get(&m, 7) { Some(x) => { if x == 43 { total = total + 1; } } None => { } }
+  match map_get(&m, 9) { Some(x) => { } None => { total = total + 1; } }
+  if map_contains(&m, 8) == true { total = total + 1; }
+  if map_remove(&mut m, 7) == true { if map_len(&m) == 1 { total = total + 1; } }
+  if map_remove(&mut m, 7) == false { total = total + 1; }
+  let mut mk: Map<bool, i64> = map_new::<bool, i64>();
+  let a1: i64 = map_init(&mut mk);
+  if map_put(&mut mk, true, 42) == true { total = total + 1; }
+  match map_get(&mk, true) { Some(x) => { if x == 42 { total = total + 1; } } None => { } }
+  let mut b: Box = box_new();
+  if box_init(&mut b, 42) == true { total = total + 1; }
+  match box_get(&b) { Some(x) => { if x == 42 { total = total + 1; } } None => { } }
+  if box_set(&mut b, 43) == true { total = total + 1; }
+  match box_get(&b) { Some(x) => { if x == 43 { total = total + 1; } } None => { } }
+  let f1: i64 = map_free(&mut m);
+  let f2: i64 = box_free(&mut b);
+  if total == 15 { return 42; }
+  return total;
+}

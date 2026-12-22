@@ -1,0 +1,8 @@
+// probe: JSON is a diagnostic stub in the reference (checker
+// rejects with "not modelled"); released Pirbaba accepts and runs.
+// Promote only when the reference models JSON honestly.
+use std;
+fn main() -> i64 {
+  let mut j: Json = json_new();
+  return 42;
+}

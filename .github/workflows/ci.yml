@@ -3,6 +3,16 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      fuzz-count:
+        description: "Differential fuzz programs (default CI run: 300; try 2000 for a deep run)"
+        required: false
+        default: "300"
+      fuzz-seed:
+        description: "Differential fuzz seed"
+        required: false
+        default: "20261222"
 jobs:
   pirbaba-ref:
     runs-on: ubuntu-latest
@@ -31,16 +41,62 @@ jobs:
           PIRBABA_BIN=$(find "$PWD" -name pirbaba -type f | head -n 1)
           echo "PIRBABA_BIN=$PIRBABA_BIN" >> "$GITHUB_ENV"
           "$PIRBABA_BIN" version
+      - name: Parser fuzz (mutated corpus + token soup; fail only on reference panic)
+        run: ./target/release/pirbaba-ref parse-fuzz --seed 20261222 --count 5000 --corpus corpus
       - name: Differential corpus vs released Pirbaba 0.12.0
         run: ./target/release/pirbaba-ref compare corpus --pirbaba "$PIRBABA_BIN"
-      - name: Borrow certificate generation + structural verify
+      # Differential fuzzing at scale. Report-only by design: Pirbaba
+      # divergences are findings (repro files in the artifact below),
+      # not a permanently red CI. The step fails only if the
+      # reference itself panics (ref-bug class). Cost is one
+      # `pirbaba build` per program; count=300 assumes ~0.2-1.0s per
+      # build (~1-5 min). Deep runs: workflow_dispatch with
+      # fuzz-count=2000, or locally with the same CLI.
+      - name: Differential fuzz vs released Pirbaba 0.12.0 (report-only)
+        run: |
+          COUNT="${{ inputs.fuzz-count }}"
+          SEED="${{ inputs.fuzz-seed }}"
+          ./target/release/pirbaba-ref fuzz \
+            --seed "${SEED:-20261222}" \
+            --count "${COUNT:-300}" \
+            --pirbaba "$PIRBABA_BIN" \
+            --out fuzz-out
+      - name: Upload fuzz divergence repros
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-divergences
+          path: fuzz-out
+          if-no-files-found: ignore
+      - name: Borrow certificate generation + full verify + tamper checks
         run: |
           mkdir -p /tmp/cert-check
           "$PIRBABA_BIN" build corpus/20_references_borrow.prr /tmp/cert-check/prog --borrow-cert || true
           ls -la /tmp/cert-check/
           if [ -f /tmp/cert-check/prog.borrow-cert ]; then
             head -n 20 /tmp/cert-check/prog.borrow-cert
-            ./target/release/pirbaba-ref cert-verify /tmp/cert-check/prog.borrow-cert
+            # cert-verify mirrors the product checker: 42 = valid,
+            # 1 = invalid, 2 = usage/IO error.
+            rc=0
+            ./target/release/pirbaba-ref cert-verify /tmp/cert-check/prog.borrow-cert || rc=$?
+            echo "cert-verify exit: $rc (want 42)"
+            test "$rc" -eq 42
+            # Tamper checks on the real cert (synthetic tamper cases
+            # are unit tests, covered by cargo test above): a changed
+            # end-line count and a changed header version must both
+            # be rejected with exit 1.
+            sed 's/end loans [0-9][0-9]*/end loans 9999/' \
+              /tmp/cert-check/prog.borrow-cert > /tmp/cert-check/tampered-count.borrow-cert
+            rc=0
+            ./target/release/pirbaba-ref cert-verify /tmp/cert-check/tampered-count.borrow-cert || rc=$?
+            echo "tampered-count cert-verify exit: $rc (want 1)"
+            test "$rc" -eq 1
+            sed '1s/.*/pirbaba-borrow-cert 2/' \
+              /tmp/cert-check/prog.borrow-cert > /tmp/cert-check/tampered-header.borrow-cert
+            rc=0
+            ./target/release/pirbaba-ref cert-verify /tmp/cert-check/tampered-header.borrow-cert || rc=$?
+            echo "tampered-header cert-verify exit: $rc (want 1)"
+            test "$rc" -eq 1
           else
             echo "no borrow-cert sidecar produced (finding for creator side)"
           fi

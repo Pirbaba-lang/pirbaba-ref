@@ -1,0 +1,12 @@
+// expect: run exit=42
+ekshathe kaj pore_jog(x: songkhya) -> songkhya {
+  dhoro y: songkhya = opekkha prostut(x + 1);
+  ferot y * 2;
+}
+kaj mul() -> songkhya {
+  dhoro fut: Bhabishyat<songkhya> = pore_jog(10);
+  dhoro c: songkhya = chaliye_dao(fut);
+  dhoro t: KajDol<songkhya> = dol_chalu(pore_jog(1));
+  dhoro d: songkhya = chaliye_dao(t);
+  ferot c + d + 16;
+}

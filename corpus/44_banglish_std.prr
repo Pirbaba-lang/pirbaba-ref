@@ -1,0 +1,18 @@
+// expect: run exit=42
+byabohar std;
+kaj mul() -> songkhya {
+  dhoro bodlano total: songkhya = 0;
+  dhoro bodlano v: vektor<songkhya> = vektor_notun::<songkhya>();
+  dhoro a0: songkhya = vektor_shuru(&bodlano v);
+  dhoro p0: songkhya = vektor_dhokao(&bodlano v, 20);
+  dhoro p1: songkhya = vektor_dhokao(&bodlano v, 22);
+  jodi vektor_doirgho(&v) == 2 { total = total + 1; }
+  milao vektor_nao(&v, 1) { kichu(x) => { jodi x == 22 { total = total + 1; } } nei => { } }
+  dhoro bodlano m: manchitro<songkhya, songkhya> = manchitro_notun::<songkhya, songkhya>();
+  dhoro a1: songkhya = manchitro_shuru(&bodlano m);
+  jodi manchitro_rakho(&bodlano m, 7, 42) == sotto { total = total + 1; }
+  jodi manchitro_ache(&m, 7) == sotto { total = total + 1; }
+  jodi gonit_borgomul(144.0) == 12.0 { total = total + 1; }
+  jodi total == 5 { ferot 42; }
+  ferot total;
+}

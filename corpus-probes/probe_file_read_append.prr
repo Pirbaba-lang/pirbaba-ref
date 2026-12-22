@@ -1,0 +1,21 @@
+// probe: file_read into a non-empty String appends or replaces?
+// reference stub: appends (env_get is documented "replaces out",
+// file_read carries no such note). Exit 1 = append, 2 = replace.
+use std;
+fn main() -> i64 {
+  match file_write("pirbaba_ref_probe.txt", "XY") {
+    Ok(n) => { }
+    Err(e) => { return 0; }
+  }
+  let mut content: String = string_new();
+  let a: i64 = string_init(&mut content);
+  let b: bool = string_push_str(&mut content, "AB");
+  match file_read("pirbaba_ref_probe.txt", &mut content) {
+    Ok(n) => { }
+    Err(e) => { return 0; }
+  }
+  let removed: bool = file_remove("pirbaba_ref_probe.txt");
+  if string_eq_str(&content, "ABXY") == true { return 1; }
+  if string_eq_str(&content, "XY") == true { return 2; }
+  return 3;
+}
