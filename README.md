@@ -41,6 +41,15 @@ Verification is CI-only (GitHub Actions: fmt, clippy `-D warnings`, tests, relea
 
 `corpus/` holds fresh differential programs: accept+run core cases in all three languages, reject cases (type mismatch, immutable assign, use-after-move, borrow conflict, unknown name, wrong arg count, non-exhaustive match, reserved binding), and named segfault-contrast cases (`segfault_cl30_macro.prr`, `segfault_cl48_outparam.prr`) where the reference must diagnose/run cleanly regardless of what released Pirbaba does. See [corpus/README.md](corpus/README.md).
 
+## Phase 1 results (CI-verified)
+
+Differential corpus (38 programs) vs checksum-verified Pirbaba
+v0.12.0: **34 agree, 2 diverge, 2 segfault-contrast**. The open
+divergence is a Pirbaba bug candidate (second qualified-pattern enum
+match exits 3 instead of 42); both segfault-contrast shapes run or
+reject cleanly on 0.12.0 — no segfault reproduced in isolation.
+Full classification: [docs/FINDINGS.md](docs/FINDINGS.md).
+
 ## Phase 2 gates
 
 - Widen the subset (async model, dyn, full std surface, module splicing)

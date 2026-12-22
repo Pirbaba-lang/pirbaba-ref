@@ -10,11 +10,13 @@ Fixed items stay listed so the classification trail is auditable.
   two enum matches with wildcard arms. Reference (and hand-computed
   expectation) exit 42; Pirbaba 0.12.0 exits 3, as if both wildcard
   arms were taken (1 + 2). Qualified (`Colour::Green`) and bare
-  (`Green`) variant patterns both show it. Probe cases
-  `37_match_wildcard_single.prr` and `38_match_two_no_wildcard.prr`
-  isolate whether the wildcard, the second match, or the combination
-  triggers it. Needs creator-side isolation; may already be fixed in
-  unreleased 0.13-dev.
+  (`Green`) variant patterns both show it. Probe results (CI
+  50976804548): single match with wildcard agrees (42); two matches
+  with qualified patterns and no wildcard also diverge (exit 3) —
+  so the trigger is the second qualified-pattern enum match (or two
+  enum variables), not the wildcard. `09_enums_match.prr` (bare
+  patterns, payload variant, two matches) agrees. Needs creator-side
+  isolation; may already be fixed in unreleased 0.13-dev.
 - **REF-2 (spec ambiguity)**: compound assignment (`total += 14`)
   is rejected by Pirbaba 0.12.0; LANGUAGE.md mentions compound
   assignment only negatively (CL27 `out += 1` unsupported). Corpus
