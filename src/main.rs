@@ -271,7 +271,8 @@ fn ref_outcome_source(src: &str) -> Outcome {
 
 fn ref_outcome_checked<F>(check: F) -> Outcome
 where
-    F: FnOnce() -> Result<pirbaba_ref::ast::Program, Vec<pirbaba_ref::lexer::Diag>>,
+    F: FnOnce() -> Result<pirbaba_ref::ast::Program, Vec<pirbaba_ref::lexer::Diag>>
+        + std::panic::UnwindSafe,
 {
     let result = std::panic::catch_unwind(move || match check() {
         Ok(prog) => {
