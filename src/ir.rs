@@ -625,6 +625,87 @@ const IR_BUILTINS: &[&str] = &[
     "forget",
 ];
 
+fn type_is_dyn(ty: &Type) -> bool {
+    match ty {
+        Type::Dyn(_) => true,
+        Type::Named(_, args) => args.iter().any(type_is_dyn),
+        Type::Ref(inner, _) | Type::Slice(inner, _) | Type::Array(inner, _) => type_is_dyn(inner),
+        Type::Tuple(elems) => elems.iter().any(type_is_dyn),
+        Type::Fn(params, ret) => params.iter().any(type_is_dyn) || type_is_dyn(ret),
+        Type::Ptr(inner, _) => type_is_dyn(inner),
+        Type::Unit | Type::Unknown => false,
+    }
+}
+
+fn expr_uses_dyn(expr: &Expr) -> bool {
+    match expr {
+        Expr::Call(callee, args) => expr_uses_dyn(callee) || args.iter().any(expr_uses_dyn),
+        Expr::Method(recv, _, args) => expr_uses_dyn(recv) || args.iter().any(expr_uses_dyn),
+        Expr::Field(base, _) | Expr::Unary(_, base) | Expr::Ref(base, _) | Expr::Try(base) => {
+            expr_uses_dyn(base)
+        }
+        Expr::Index(base, index) | Expr::Binary(_, base, index) | Expr::Range(base, index, _) => {
+            expr_uses_dyn(base) || expr_uses_dyn(index)
+        }
+        Expr::StructLit(_, fields) => fields.iter().any(|(_, v)| expr_uses_dyn(v)),
+        Expr::ArrayLit(elems) | Expr::TupleLit(elems) => elems.iter().any(expr_uses_dyn),
+        Expr::ArrayRepeat(value, _) => expr_uses_dyn(value),
+        Expr::If { cond, then, els } => {
+            expr_uses_dyn(cond)
+                || stmts_use_dyn(then)
+                || els.as_deref().map(stmts_use_dyn).unwrap_or(false)
+        }
+        Expr::While { cond, body } => expr_uses_dyn(cond) || stmts_use_dyn(body),
+        Expr::For { iter, body, .. } => expr_uses_dyn(iter) || stmts_use_dyn(body),
+        Expr::Match { scrut, arms } => {
+            expr_uses_dyn(scrut)
+                || arms.iter().any(|(_, guard, body)| {
+                    guard.as_ref().map(expr_uses_dyn).unwrap_or(false) || stmts_use_dyn(body)
+                })
+        }
+        Expr::Block(inner) | Expr::Unsafe(inner) => stmts_use_dyn(inner),
+        Expr::Closure { params, ret, body } => {
+            params.iter().any(|p| type_is_dyn(&p.ty)) || type_is_dyn(ret) || stmts_use_dyn(body)
+        }
+        Expr::Cast(ty, inner) => type_is_dyn(ty) || expr_uses_dyn(inner),
+        _ => false,
+    }
+}
+
+fn stmts_use_dyn(stmts: &[Stmt]) -> bool {
+    stmts.iter().any(|stmt| match stmt {
+        Stmt::Let {
+            ty,
+            init,
+            else_block,
+            ..
+        } => {
+            ty.as_ref().map(type_is_dyn).unwrap_or(false)
+                || init.as_ref().map(expr_uses_dyn).unwrap_or(false)
+                || else_block.as_deref().map(stmts_use_dyn).unwrap_or(false)
+        }
+        Stmt::Assign { target, value, .. } => expr_uses_dyn(target) || expr_uses_dyn(value),
+        Stmt::Expr(expr) | Stmt::Defer(expr) => expr_uses_dyn(expr),
+        Stmt::Return(value, _) => value.as_ref().map(expr_uses_dyn).unwrap_or(false),
+        Stmt::Block(inner) => stmts_use_dyn(inner),
+        Stmt::Break | Stmt::Continue => false,
+    })
+}
+
+fn prog_uses_dyn(prog: &Program) -> bool {
+    let fn_uses = |f: &FnDecl| {
+        f.params.iter().any(|p| type_is_dyn(&p.ty))
+            || type_is_dyn(&f.ret)
+            || f.body.as_deref().map(stmts_use_dyn).unwrap_or(false)
+    };
+    prog.fns.iter().any(fn_uses)
+        || prog.impls.iter().any(|im| im.methods.iter().any(fn_uses))
+        || prog
+            .structs
+            .iter()
+            .any(|st| st.fields.iter().any(|(_, ty)| type_is_dyn(ty)))
+}
+
 /// Lower a checked program to IR. Unsupported shapes produce
 /// diagnostics, never panics.
 pub fn lower(prog: &Program) -> Result<IrModule, Vec<Diag>> {
@@ -700,6 +781,13 @@ pub fn lower(prog: &Program) -> Result<IrModule, Vec<Diag>> {
         ..IrModule::default()
     };
 
+    // Dyn dispatch has no IR value/coercion model yet (Phase 3);
+    // diagnose rather than trap at runtime.
+    if prog_uses_dyn(prog) {
+        ctx.error(
+            "dyn dispatch is outside the IR subset (no dyn value/coercion model)".to_string(),
+        );
+    }
     for (name, ty, value) in &prog.consts {
         let init_name = format!("const${name}");
         let body = vec![Stmt::Return(Some(value.clone()), 0)];

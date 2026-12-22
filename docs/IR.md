@@ -181,3 +181,6 @@ stdout/exit/trap is the whole contract.
   behaviour test counts those programs as skipped. Widening the IR
   builtin set (map/box/string depth, math, env, file, unicode) and
   modelling futures/tasks is Phase 3 work.
+- **Dyn dispatch** likewise lowers to a diagnostic (no dyn
+  value/coercion model in the IR yet); the corpus behaviour test
+  counts dyn programs as skipped.
