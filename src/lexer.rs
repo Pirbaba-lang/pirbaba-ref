@@ -415,11 +415,7 @@ pub fn lex(src: &str) -> Result<Vec<Token>, Diag> {
                             s.push(ch);
                         }
                         other => {
-                            return Err(Diag::new(
-                                tl,
-                                tc,
-                                format!("unknown escape \\{other}"),
-                            ));
+                            return Err(Diag::new(tl, tc, format!("unknown escape \\{other}")));
                         }
                     }
                 } else {
@@ -501,8 +497,8 @@ pub fn lex(src: &str) -> Result<Vec<Token>, Diag> {
         let rest: String = chars[i..usize::min(i + 3, chars.len())].iter().collect();
         let mut matched: Option<&str> = None;
         for sym in [
-            "..=", "...", "::", "->", "=>", "==", "!=", "<=", ">=", "&&", "||", "<<", ">>",
-            "+=", "-=", "*=", "/=", "%=", "..",
+            "..=", "...", "::", "->", "=>", "==", "!=", "<=", ">=", "&&", "||", "<<", ">>", "+=",
+            "-=", "*=", "/=", "%=", "..",
         ] {
             if rest.starts_with(sym) {
                 matched = Some(sym);

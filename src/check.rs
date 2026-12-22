@@ -443,9 +443,7 @@ impl<'a> Checker<'a> {
                                 }
                             }
                             Some(v) => {
-                                if !v.mutable
-                                    && !matches!(v.ty, Ty::Ref(_, true))
-                                {
+                                if !v.mutable && !matches!(v.ty, Ty::Ref(_, true)) {
                                     self.err(
                                         *line,
                                         format!("cannot assign to immutable binding `{name}`"),
@@ -478,10 +476,7 @@ impl<'a> Checker<'a> {
                         if let Ty::Named(n) = &base_ty {
                             if let Some(sd) = self.prog.structs.iter().find(|s| &s.name == n) {
                                 if !sd.fields.iter().any(|(f, _)| f == field) {
-                                    self.err(
-                                        *line,
-                                        format!("struct `{n}` has no field `{field}`"),
-                                    );
+                                    self.err(*line, format!("struct `{n}` has no field `{field}`"));
                                 }
                             }
                         }
@@ -731,9 +726,7 @@ impl<'a> Checker<'a> {
                 let rt = self.check_expr(r, false);
                 match op.as_str() {
                     "&&" | "||" => {
-                        if (lt != Ty::Bool && lt != Ty::Any)
-                            || (rt != Ty::Bool && rt != Ty::Any)
-                        {
+                        if (lt != Ty::Bool && lt != Ty::Any) || (rt != Ty::Bool && rt != Ty::Any) {
                             self.err(0, format!("`{op}` needs bool operands"));
                         }
                         Ty::Bool
@@ -742,20 +735,14 @@ impl<'a> Checker<'a> {
                         if !lt.compatible(&rt) {
                             self.err(
                                 0,
-                                format!(
-                                    "cannot compare {} with {}",
-                                    lt.show(),
-                                    rt.show()
-                                ),
+                                format!("cannot compare {} with {}", lt.show(), rt.show()),
                             );
                         }
                         Ty::Bool
                     }
                     "+" | "-" | "*" | "/" | "%" => {
                         if lt == Ty::F64 || rt == Ty::F64 {
-                            if lt != Ty::F64 && lt != Ty::Any
-                                || rt != Ty::F64 && rt != Ty::Any
-                            {
+                            if lt != Ty::F64 && lt != Ty::Any || rt != Ty::F64 && rt != Ty::Any {
                                 self.err(0, "no mixed i64/f64 arithmetic");
                             }
                             Ty::F64
@@ -812,10 +799,7 @@ impl<'a> Checker<'a> {
                         }
                         if *mutable {
                             if !v.mutable && !matches!(v.ty, Ty::Ref(_, true)) {
-                                self.err(
-                                    0,
-                                    format!("cannot borrow immutable `{n}` as mutable"),
-                                );
+                                self.err(0, format!("cannot borrow immutable `{n}` as mutable"));
                             }
                             if v.shared_borrows > 0 {
                                 self.err(
@@ -1031,9 +1015,9 @@ impl<'a> Checker<'a> {
         let covered: Vec<String> = arms
             .iter()
             .filter_map(|(p, _, _)| match p {
-                Pattern::Ctor(name, _) => Some(
-                    name.rsplit("::").next().unwrap_or(name).to_string(),
-                ),
+                Pattern::Ctor(name, _) => {
+                    Some(name.rsplit("::").next().unwrap_or(name).to_string())
+                }
                 Pattern::Literal(Expr::Bool(b)) => Some(b.to_string()),
                 _ => None,
             })
@@ -1125,15 +1109,13 @@ impl<'a> Checker<'a> {
                     }
                     return match name.as_str() {
                         "checked_add" | "checked_sub" | "checked_mul" | "parse_i64"
-                        | "parse_f64" | "char_from_code" => {
-                            Ty::Option(Box::new(Ty::I64))
-                        }
+                        | "parse_f64" | "char_from_code" => Ty::Option(Box::new(Ty::I64)),
                         "string_new" => Ty::StringT,
                         "vec_new" => Ty::Array(Box::new(Ty::Any)),
                         "argc" | "string_len" | "vec_len" | "char_code" | "print" | "println"
-                        | "eprint" | "eprintln" | "print_i64" | "println_i64"
-                        | "print_f64" | "println_f64" | "print_bool" | "println_bool"
-                        | "vec_init" | "vec_push" | "vec_free" => Ty::I64,
+                        | "eprint" | "eprintln" | "print_i64" | "println_i64" | "print_f64"
+                        | "println_f64" | "print_bool" | "println_bool" | "vec_init"
+                        | "vec_push" | "vec_free" => Ty::I64,
                         "vec_get" => Ty::Option(Box::new(Ty::Any)),
                         _ => Ty::Any,
                     };

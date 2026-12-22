@@ -178,29 +178,27 @@ fn run_with_timeout(mut cmd: Command, secs: u64) -> Outcome {
 
 fn ref_outcome(src: &str) -> Outcome {
     let src_owned = src.to_string();
-    let result = std::panic::catch_unwind(move || {
-        match pirbaba_ref::check_source(&src_owned) {
-            Ok(prog) => {
-                let run = pirbaba_ref::interp::run(&prog);
-                Outcome {
-                    accepted: true,
-                    exit_code: Some(run.exit_code as i32),
-                    signal: None,
-                    stdout: run.stdout,
-                    note: run.trap.unwrap_or_default(),
-                }
-            }
-            Err(diags) => Outcome {
-                accepted: false,
-                exit_code: None,
+    let result = std::panic::catch_unwind(move || match pirbaba_ref::check_source(&src_owned) {
+        Ok(prog) => {
+            let run = pirbaba_ref::interp::run(&prog);
+            Outcome {
+                accepted: true,
+                exit_code: Some(run.exit_code as i32),
                 signal: None,
-                stdout: String::new(),
-                note: diags
-                    .first()
-                    .map(|d| d.msg.clone())
-                    .unwrap_or_else(|| "reject".to_string()),
-            },
+                stdout: run.stdout,
+                note: run.trap.unwrap_or_default(),
+            }
         }
+        Err(diags) => Outcome {
+            accepted: false,
+            exit_code: None,
+            signal: None,
+            stdout: String::new(),
+            note: diags
+                .first()
+                .map(|d| d.msg.clone())
+                .unwrap_or_else(|| "reject".to_string()),
+        },
     });
     match result {
         Ok(o) => o,

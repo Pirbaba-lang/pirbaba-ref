@@ -1261,9 +1261,7 @@ impl Parser {
                                 let mut depth = 1i32;
                                 while depth > 0 {
                                     match &self.peek().tok {
-                                        Tok::Eof => {
-                                            return Err(self.err("unterminated turbofish"))
-                                        }
+                                        Tok::Eof => return Err(self.err("unterminated turbofish")),
                                         Tok::Sym(s) if s == "<" => depth += 1,
                                         Tok::Sym(s) if s == ">" => depth -= 1,
                                         _ => {}
@@ -1321,7 +1319,7 @@ impl Parser {
 
     fn parse_if(&mut self) -> Result<Expr, Diag> {
         self.bump(); // if
-        // if let pat = expr
+                     // if let pat = expr
         let cond = if self.at_kw("let") {
             self.bump();
             let pat = self.parse_pattern()?;
@@ -1336,11 +1334,7 @@ impl Parser {
                 scrut: Box::new(scrut),
                 arms: vec![
                     (pat, None, vec![Stmt::Expr(Expr::Bool(true))]),
-                    (
-                        Pattern::Wildcard,
-                        None,
-                        vec![Stmt::Expr(Expr::Bool(false))],
-                    ),
+                    (Pattern::Wildcard, None, vec![Stmt::Expr(Expr::Bool(false))]),
                 ],
             }
         } else {

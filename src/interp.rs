@@ -82,8 +82,7 @@ impl Value {
                 format!("{name} {{ {} }}", inner.join(", "))
             }
             Value::Array(elems) => {
-                let inner: Vec<String> =
-                    elems.iter().map(|c| c.borrow().display()).collect();
+                let inner: Vec<String> = elems.iter().map(|c| c.borrow().display()).collect();
                 format!("[{}]", inner.join(", "))
             }
             Value::Tuple(elems) => {
@@ -145,7 +144,9 @@ pub fn run(prog: &Program) -> RunResult {
     for tr in &prog.traits {
         for m in &tr.methods {
             if m.body.is_some() {
-                methods.entry(("*".to_string(), m.name.clone())).or_insert(m);
+                methods
+                    .entry(("*".to_string(), m.name.clone()))
+                    .or_insert(m);
             }
         }
     }
@@ -239,11 +240,7 @@ impl<'a> Interp<'a> {
         let saved_scopes = std::mem::replace(&mut self.scopes, vec![HashMap::new()]);
         // consts stay visible
         for (name, _, _) in &self.prog.consts {
-            if let Some(cell) = saved_scopes
-                .iter()
-                .rev()
-                .find_map(|s| s.get(name).cloned())
-            {
+            if let Some(cell) = saved_scopes.iter().rev().find_map(|s| s.get(name).cloned()) {
                 self.declare_cell(name, cell);
             }
         }
@@ -333,7 +330,9 @@ impl<'a> Interp<'a> {
                 self.bind_pattern(pat, value);
                 Flow::Normal
             }
-            Stmt::Assign { target, op, value, .. } => {
+            Stmt::Assign {
+                target, op, value, ..
+            } => {
                 let v = match self.eval(value) {
                     Ok(v) => v,
                     Err(msg) => return Flow::Trap(msg),
@@ -440,9 +439,7 @@ impl<'a> Interp<'a> {
                 let mut borrowed = cell.borrow_mut();
                 match &mut *borrowed {
                     Value::Struct(_, fields) => {
-                        if let Some((_, fcell)) =
-                            fields.iter().find(|(n, _)| n == field)
-                        {
+                        if let Some((_, fcell)) = fields.iter().find(|(n, _)| n == field) {
                             *fcell.borrow_mut() = value;
                             Ok(())
                         } else {
@@ -455,9 +452,7 @@ impl<'a> Interp<'a> {
                         let mut b2 = inner.borrow_mut();
                         match &mut *b2 {
                             Value::Struct(_, fields) => {
-                                if let Some((_, fcell)) =
-                                    fields.iter().find(|(n, _)| n == field)
-                                {
+                                if let Some((_, fcell)) = fields.iter().find(|(n, _)| n == field) {
                                     *fcell.borrow_mut() = value;
                                     Ok(())
                                 } else {
@@ -533,9 +528,7 @@ impl<'a> Interp<'a> {
                         }
                     }
                     Value::Tuple(elems) => {
-                        let idx: usize = field
-                            .parse()
-                            .map_err(|_| "bad tuple lane".to_string())?;
+                        let idx: usize = field.parse().map_err(|_| "bad tuple lane".to_string())?;
                         elems
                             .get(idx)
                             .map(|v| Rc::new(RefCell::new(v.clone())))
@@ -659,11 +652,7 @@ impl<'a> Interp<'a> {
                 if let Some(cell) = self.lookup_cell(name) {
                     Ok(cell.borrow().clone())
                 } else if name == "None" {
-                    Ok(Value::Enum(
-                        "Option".to_string(),
-                        "None".to_string(),
-                        None,
-                    ))
+                    Ok(Value::Enum("Option".to_string(), "None".to_string(), None))
                 } else if self.fns.contains_key(name) {
                     Ok(Value::FnRef(name.clone()))
                 } else {
@@ -857,9 +846,7 @@ impl<'a> Interp<'a> {
             Expr::For { var, iter, body } => {
                 let iter_v = self.eval(iter)?;
                 let items: Vec<Value> = match &iter_v {
-                    Value::Array(elems) => {
-                        elems.iter().map(|c| c.borrow().clone()).collect()
-                    }
+                    Value::Array(elems) => elems.iter().map(|c| c.borrow().clone()).collect(),
                     _ => return Err("for loop over non-iterable (Phase 1: range/array)".into()),
                 };
                 for item in items {
@@ -977,9 +964,7 @@ impl<'a> Interp<'a> {
             Expr::Cast(ty, x) => {
                 let v = deref(&self.eval(x)?);
                 Ok(match ty {
-                    Type::Named(n, _) if n == "f64" || n == "f32" => {
-                        Value::Float(v.as_float())
-                    }
+                    Type::Named(n, _) if n == "f64" || n == "f32" => Value::Float(v.as_float()),
                     Type::Named(n, _) if n == "bool" => {
                         Value::Bool(v.as_int() != 0 || v.as_float() != 0.0)
                     }
@@ -1048,29 +1033,27 @@ impl<'a> Interp<'a> {
                     Ok(Value::Unit)
                 }
             },
-            Expr::MacroCall(name, _) => {
-                match crate::parser::expand_macro(name) {
-                    Some(stmts) => match self.exec_block(&stmts) {
-                        Flow::Normal => Ok(Value::Unit),
-                        Flow::Return(v) => {
-                            self.pending = Some(Flow::Return(v));
-                            Ok(Value::Unit)
-                        }
-                        Flow::Trap(msg) => Err(msg),
-                        Flow::Break => {
-                            self.pending = Some(Flow::Break);
-                            Ok(Value::Unit)
-                        }
-                        Flow::Continue => {
-                            self.pending = Some(Flow::Continue);
-                            Ok(Value::Unit)
-                        }
-                    },
-                    None => Err(format!(
-                        "macro `{name}`: reference supports only the simple () => {{ ... }} rule shape"
-                    )),
-                }
-            }
+            Expr::MacroCall(name, _) => match crate::parser::expand_macro(name) {
+                Some(stmts) => match self.exec_block(&stmts) {
+                    Flow::Normal => Ok(Value::Unit),
+                    Flow::Return(v) => {
+                        self.pending = Some(Flow::Return(v));
+                        Ok(Value::Unit)
+                    }
+                    Flow::Trap(msg) => Err(msg),
+                    Flow::Break => {
+                        self.pending = Some(Flow::Break);
+                        Ok(Value::Unit)
+                    }
+                    Flow::Continue => {
+                        self.pending = Some(Flow::Continue);
+                        Ok(Value::Unit)
+                    }
+                },
+                None => Err(format!(
+                    "macro `{name}`: reference supports only the simple () => {{ ... }} rule shape"
+                )),
+            },
         }
     }
 
@@ -1092,11 +1075,7 @@ impl<'a> Interp<'a> {
                             None => None,
                         };
                         let enum_name = if name == "Some" { "Option" } else { "Result" };
-                        return Ok(Value::Enum(
-                            enum_name.to_string(),
-                            name.clone(),
-                            payload,
-                        ));
+                        return Ok(Value::Enum(enum_name.to_string(), name.clone(), payload));
                     }
                     _ => {}
                 }
@@ -1184,12 +1163,7 @@ impl<'a> Interp<'a> {
         }
     }
 
-    fn eval_method(
-        &mut self,
-        recv: &Expr,
-        name: &str,
-        args: &[Expr],
-    ) -> Result<Value, String> {
+    fn eval_method(&mut self, recv: &Expr, name: &str, args: &[Expr]) -> Result<Value, String> {
         if name == "len" {
             let v = deref(&self.eval(recv)?);
             return Ok(Value::Int(match v {
@@ -1211,7 +1185,11 @@ impl<'a> Interp<'a> {
             .methods
             .get(&(type_name.clone(), name.to_string()))
             .copied()
-            .or_else(|| self.methods.get(&("*".to_string(), name.to_string())).copied());
+            .or_else(|| {
+                self.methods
+                    .get(&("*".to_string(), name.to_string()))
+                    .copied()
+            });
         if let Some(m) = method {
             let vs = self.eval_args(args)?;
             return self.call_fn(m, vs, recv_cell);
@@ -1468,7 +1446,7 @@ impl<'a> Interp<'a> {
             }
             "f64_bits" => Ok(Value::Int(self.eval(&args[0])?.as_float().to_bits() as i64)),
             "bits_f64" => Ok(Value::Float(f64::from_bits(
-                self.eval(&args[0])?.as_int() as u64,
+                self.eval(&args[0])?.as_int() as u64
             ))),
             "argc" => Ok(Value::Int(0)),
             "forget" => Ok(Value::Unit),
@@ -1505,7 +1483,11 @@ fn compare(l: &Value, r: &Value) -> i32 {
             std::cmp::Ordering::Greater => 1,
         }
     } else if let (Value::Bool(a), Value::Bool(b)) = (&l, &r) {
-        match a.cmp(b) { std::cmp::Ordering::Less => -1, std::cmp::Ordering::Equal => 0, std::cmp::Ordering::Greater => 1 }
+        match a.cmp(b) {
+            std::cmp::Ordering::Less => -1,
+            std::cmp::Ordering::Equal => 0,
+            std::cmp::Ordering::Greater => 1,
+        }
     } else {
         let (a, b) = (l.as_int(), r.as_int());
         if a < b {

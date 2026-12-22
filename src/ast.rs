@@ -312,8 +312,14 @@ fn pretty_stmt(s: &Stmt, indent: usize) -> String {
             out.push_str(";\n");
             out
         }
-        Stmt::Assign { target, op, value, .. } => {
-            format!("{pad}{} {op} {};\n", pretty_expr(target), pretty_expr(value))
+        Stmt::Assign {
+            target, op, value, ..
+        } => {
+            format!(
+                "{pad}{} {op} {};\n",
+                pretty_expr(target),
+                pretty_expr(value)
+            )
         }
         Stmt::Expr(e) => format!("{pad}{};\n", pretty_expr(e)),
         Stmt::Return(Some(e), _) => format!("{pad}return {};\n", pretty_expr(e)),
