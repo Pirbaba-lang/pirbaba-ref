@@ -1067,7 +1067,7 @@ impl FnLower {
     /// Bind a pattern to an already-evaluated value operand.
     fn bind_pattern(
         &mut self,
-        ctx: &mut LowerCtx,
+        _ctx: &mut LowerCtx,
         pat: &Pattern,
         value: Operand,
         declared: Option<IrType>,
@@ -1100,7 +1100,7 @@ impl FnLower {
             Pattern::Ctor(_, subs) => {
                 let payload = self.emit_dest(InstrKind::EnumPayload(value), IrType::Unknown);
                 for sub in subs {
-                    self.bind_pattern(ctx, sub, payload.clone(), None);
+                    self.bind_pattern(_ctx, sub, payload.clone(), None);
                 }
             }
             Pattern::Tuple(subs) => {
@@ -1112,7 +1112,7 @@ impl FnLower {
                         },
                         IrType::Unknown,
                     );
-                    self.bind_pattern(ctx, sub, elem, None);
+                    self.bind_pattern(_ctx, sub, elem, None);
                 }
             }
         }

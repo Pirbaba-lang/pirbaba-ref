@@ -1243,7 +1243,7 @@ impl<'a> Interp<'a> {
                                 return result;
                             }
                             Ok(false) => {
-                                self.drop_cancel_scope(&[scrut_v.clone()]);
+                                self.drop_cancel_scope(std::slice::from_ref(&scrut_v));
                                 self.scopes.pop();
                                 continue;
                             }
