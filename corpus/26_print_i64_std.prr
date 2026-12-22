@@ -1,0 +1,8 @@
+// expect: run exit=26 stdout="123\n7 done\n"
+use std;
+fn main() -> i64 {
+  let w1: i64 = println_i64(123);
+  let w2: i64 = print_i64(7);
+  let w3: i64 = println(" done");
+  return 26;
+}

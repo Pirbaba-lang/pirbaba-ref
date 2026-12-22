@@ -1,0 +1,18 @@
+// expect: run exit=42
+fn halve_even(n: i64) -> Option<i64> {
+  if n % 2 == 1 { return None; }
+  return Some(n / 2);
+}
+fn compute() -> Option<i64> {
+  let a: i64 = halve_even(84)?;
+  let b: i64 = halve_even(a + 6)?;
+  return Some(b);
+}
+fn main() -> i64 {
+  let mut total: i64 = 1;
+  match compute() {
+    Some(v) => { total = v; }
+    None => { total = 1; }
+  }
+  return total + 18;
+}

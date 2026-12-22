@@ -1,0 +1,17 @@
+// expect: run exit=42
+use std;
+fn main() -> i64 {
+  let mut v: Vec<i64> = vec_new::<i64>();
+  let a0: i64 = vec_init(&mut v);
+  let p1: i64 = vec_push(&mut v, 10);
+  let p2: i64 = vec_push(&mut v, 20);
+  let p3: i64 = vec_push(&mut v, 12);
+  let mut total: i64 = 0;
+  match vec_get(&v, 2) {
+    Some(x) => { total = x; }
+    None => { total = 1; }
+  }
+  if vec_len(&v) == 3 { total = total + 30; }
+  let f: i64 = vec_free(&mut v);
+  return total;
+}

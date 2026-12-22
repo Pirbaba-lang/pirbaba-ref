@@ -1,0 +1,14 @@
+// expect: run exit=67
+fn main() -> i64 {
+  let mut a: [i64; 5] = [4, 8, 15, 16, 23];
+  a[4] = 24;
+  let b: [i64; 4] = [3; 4];
+  let mut total: i64 = 0;
+  let mut i: i64 = 0;
+  while i < 5 {
+    total = total + a[i];
+    i = i + 1;
+  }
+  if b[3] == 3 { return total; }
+  return 1;
+}

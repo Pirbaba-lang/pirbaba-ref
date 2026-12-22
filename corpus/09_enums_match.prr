@@ -1,0 +1,18 @@
+// expect: run exit=42
+enum Signal { Stop, Go(i64), Wait }
+fn main() -> i64 {
+  let a: Signal = Signal::Go(30);
+  let b: Signal = Signal::Wait;
+  let mut total: i64 = 0;
+  match a {
+    Go(v) => { total = total + v; }
+    Stop => { total = total + 1; }
+    Wait => { total = total + 2; }
+  }
+  match b {
+    Go(v) => { total = total + v; }
+    Stop => { total = total + 1; }
+    Wait => { total = total + 12; }
+  }
+  return total;
+}

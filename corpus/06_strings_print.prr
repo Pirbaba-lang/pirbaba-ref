@@ -1,0 +1,8 @@
+// expect: run exit=6 stdout="corpus strings\nno-newline end\n"
+use std;
+fn main() -> i64 {
+  let w1: i64 = println("corpus strings");
+  let w2: i64 = print("no-newline");
+  let w3: i64 = println(" end");
+  return 6;
+}

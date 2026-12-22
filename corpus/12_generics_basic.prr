@@ -1,0 +1,9 @@
+// expect: run exit=42
+fn id<T>(x: T) -> T { return x; }
+fn pick_first<T>(a: T, b: T) -> T { return a; }
+fn main() -> i64 {
+  let mut total: i64 = id::<i64>(40);
+  if id(true) == true { total = total + 1; }
+  if pick_first(1, 99) == 1 { total = total + 1; }
+  return total;
+}

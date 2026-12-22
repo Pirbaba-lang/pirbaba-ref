@@ -1,0 +1,7 @@
+// expect: reject
+fn main() -> i64 {
+  let mut x: i64 = 41;
+  let r: &i64 = &x;
+  let m: &mut i64 = &mut x;
+  return *r + *m;
+}

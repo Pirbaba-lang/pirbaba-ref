@@ -1,0 +1,8 @@
+// expect: run exit=42
+fn len_plus(s: &str, extra: i64) -> i64 {
+  return s.len() + extra;
+}
+fn main() -> i64 {
+  let word: &str = "pirbaba";
+  return len_plus(word, 35);
+}

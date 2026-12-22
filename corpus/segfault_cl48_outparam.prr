@@ -1,0 +1,14 @@
+// expect: contrast
+// CL48 segfault-contrast: &mut out-parameter assigned via *p = v.
+// Reference must not crash (expected clean run exit=42);
+// released Pirbaba 0.12.0 may segfault on this pattern.
+fn set_value(p: &mut i64, v: i64) -> i64 {
+  *p = v;
+  return v;
+}
+fn main() -> i64 {
+  let mut x: i64 = 0;
+  let r: i64 = set_value(&mut x, 42);
+  if r == 42 { return x; }
+  return 1;
+}

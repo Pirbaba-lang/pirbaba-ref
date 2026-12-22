@@ -1,0 +1,46 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  pirbaba-ref:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Format check
+        run: cargo fmt --check
+      - name: Clippy (warnings are errors)
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Tests
+        run: cargo test
+      - name: Build release
+        run: cargo build --release
+      - name: Download released Pirbaba 0.12.0 (pinned, checksum-verified)
+        run: |
+          mkdir -p /tmp/pirbaba-dist
+          cd /tmp/pirbaba-dist
+          curl -fsSL -O https://github.com/Pirbaba-lang/pirbaba-lang/releases/download/v0.12.0/pirbaba-0.12.0-linux-x86_64.tar.gz
+          curl -fsSL -O https://github.com/Pirbaba-lang/pirbaba-lang/releases/download/v0.12.0/SHA256SUMS
+          grep pirbaba-0.12.0-linux-x86_64.tar.gz SHA256SUMS | sha256sum -c -
+          tar xzf pirbaba-0.12.0-linux-x86_64.tar.gz
+          find . -name pirbaba -type f | head
+          PIRBABA_BIN=$(find "$PWD" -name pirbaba -type f | head -n 1)
+          echo "PIRBABA_BIN=$PIRBABA_BIN" >> "$GITHUB_ENV"
+          "$PIRBABA_BIN" version
+      - name: Differential corpus vs released Pirbaba 0.12.0
+        run: ./target/release/pirbaba-ref compare corpus --pirbaba "$PIRBABA_BIN"
+      - name: Borrow certificate generation + structural verify
+        run: |
+          mkdir -p /tmp/cert-check
+          "$PIRBABA_BIN" build corpus/20_references_borrow.prr /tmp/cert-check/prog --borrow-cert || true
+          ls -la /tmp/cert-check/
+          if [ -f /tmp/cert-check/prog.borrow-cert ]; then
+            head -n 20 /tmp/cert-check/prog.borrow-cert
+            ./target/release/pirbaba-ref cert-verify /tmp/cert-check/prog.borrow-cert
+          else
+            echo "no borrow-cert sidecar produced (finding for creator side)"
+          fi

@@ -1,0 +1,10 @@
+// expect: run exit=42
+fn main() -> i64 {
+  dhoro bodlano total: songkhya = 0;
+  let mut i: i64 = 0;
+  jotokkhon i < 6 {
+    total = total + i;
+    i = i + 1;
+  }
+  যদি total == 15 { ferot 42; } else { return 1; }
+}

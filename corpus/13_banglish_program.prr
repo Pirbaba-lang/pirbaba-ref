@@ -1,0 +1,11 @@
+// expect: run exit=42
+kaj jog(a: songkhya, b: songkhya) -> songkhya { ferot a + b; }
+kaj mul() -> songkhya {
+  dhoro bodlano mot: songkhya = 0;
+  dhoro bodlano i: songkhya = 1;
+  jotokkhon i <= 4 {
+    mot = mot + jog(i, 10);
+    i = i + 1;
+  }
+  jodi mot == 50 { ferot 42; } nahole { ferot 1; }
+}

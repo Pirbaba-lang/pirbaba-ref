@@ -1,0 +1,7 @@
+// expect: reject
+struct Boxed { value: i64 }
+fn main() -> i64 {
+  let a: Boxed = Boxed { value: 42 };
+  let b: Boxed = a;
+  return a.value + b.value;
+}

@@ -1,0 +1,7 @@
+// expect: run exit=42
+fn main() -> i64 {
+  let pair: (i64, bool) = (40, true);
+  let (n, flag) = pair;
+  if flag { return n + 2; }
+  return 1;
+}

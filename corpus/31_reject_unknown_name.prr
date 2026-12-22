@@ -1,0 +1,4 @@
+// expect: reject
+fn main() -> i64 {
+  return nosuchvar + 1;
+}

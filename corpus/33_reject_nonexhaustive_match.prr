@@ -1,0 +1,10 @@
+// expect: reject
+enum Switch { On, Off }
+fn main() -> i64 {
+  let s: Switch = Switch::On;
+  let mut total: i64 = 0;
+  match s {
+    On => { total = 42; }
+  }
+  return total;
+}

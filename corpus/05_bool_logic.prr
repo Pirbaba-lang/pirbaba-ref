@@ -1,0 +1,17 @@
+// expect: run exit=42
+fn mark(counter: &mut i64) -> bool {
+  *counter = *counter + 1;
+  return true;
+}
+fn main() -> i64 {
+  let a: bool = true;
+  let b: bool = false;
+  let mut calls: i64 = 0;
+  let mut total: i64 = 0;
+  if a && !b { total = total + 10; }
+  if b || a { total = total + 20; }
+  if false && mark(&mut calls) { total = total + 100; }
+  if true || mark(&mut calls) { total = total + 5; }
+  if calls == 0 { total = total + 7; }
+  return total;
+}

@@ -1,0 +1,5 @@
+// expect: reject
+fn main() -> i64 {
+  let let: i64 = 1;
+  return 42;
+}

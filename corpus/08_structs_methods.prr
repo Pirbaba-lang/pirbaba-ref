@@ -1,0 +1,16 @@
+// expect: run exit=42
+struct Counter { value: i64, step: i64 }
+impl Counter {
+  fn get(&self) -> i64 { return self.value; }
+  fn bump(&mut self) -> i64 {
+    self.value = self.value + self.step;
+    return self.value;
+  }
+}
+fn main() -> i64 {
+  let mut c: Counter = Counter { value: 10, step: 8 };
+  let r1: i64 = c.bump();
+  let r2: i64 = c.bump();
+  if r1 == 18 { if r2 == 26 { return c.get() + 16; } }
+  return 1;
+}

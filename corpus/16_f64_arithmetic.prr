@@ -1,0 +1,12 @@
+// expect: run exit=42
+fn main() -> i64 {
+  let a: f64 = 1.5;
+  let b: f64 = 2.25;
+  let c: f64 = a * b + 0.625;
+  if a < b {
+    if c == 4.0 {
+      return cast::<i64>(c * 10.5);
+    }
+  }
+  return 1;
+}

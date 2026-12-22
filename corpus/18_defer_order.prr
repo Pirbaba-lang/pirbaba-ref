@@ -1,0 +1,11 @@
+// expect: run exit=18 stdout="main body\ndeferred\n"
+use std;
+fn note() -> i64 {
+  let w: i64 = println("deferred");
+  return w;
+}
+fn main() -> i64 {
+  defer note();
+  let w: i64 = println("main body");
+  return 18;
+}

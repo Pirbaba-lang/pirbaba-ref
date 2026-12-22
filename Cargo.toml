@@ -1,0 +1,12 @@
+[package]
+name = "pirbaba-ref"
+version = "0.1.0"
+edition = "2021"
+description = "Rust reference compiler (oracle/verifier) for the Pirbaba language"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/Pirbaba-lang/pirbaba-ref"
+
+[dependencies]
+
+[profile.release]
+debug = false
