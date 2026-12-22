@@ -1514,3 +1514,23 @@ explicitly rather than silently accepted. Where this document and a
 pinned product binary disagree, record the divergence and classify
 it; do not quietly bend the reference to match, and do not report a
 reference limitation as a product bug.
+
+## Phase 2 evidence addendum (2026-12-22, CI 50981002025)
+
+Measured against released Pirbaba 0.12.0, corpus 65 programs:
+56 agree / 7 diverge / 2 contrast; fuzz 300/300 agree.
+
+- Async (block_on/spawn/lazy order), dyn dispatch, module splice
+  and alias, Map/Box, math, env overlay, file roundtrip, and
+  Banglish/Bangla spellings all agree with 0.12.0 as modelled.
+- String-depth and unicode std surfaces documented in the current
+  tree are rejected by 0.12.0 (REF-5/REF-6): the documented std
+  surface is ahead of the released compiler; treat LANGUAGE.md
+  std lists as 0.13-dev-inclusive until the creator rules.
+- Match-as-value-expression and enum-typed parameters are
+  reference-accepted, 0.12-rejected (REF-7 ambiguity).
+- REF-1 (second qualified-pattern enum match) reproduces across
+  two enum types; same-variable-twice is a move reject on both.
+- Borrow-certificate grammar/digest were recovered from the
+  product checker header (de facto spec); the real 0.12.0 cert
+  for corpus/20 verifies under that grammar (loans 0).

@@ -23,7 +23,7 @@ It is explicitly **not** a rewrite of Pirbaba in Rust and must not be presented 
 | Differential harness | `compare` subcommand vs a released Pirbaba binary: accept/reject, stdout, exit code, signals |
 | Borrow certificate | Full verifier: fact grammar, digest, caps, seq contiguity, contains/outlives closure, error rule, join LUB, tamper tests — semantics from the product checker (de facto spec, REF-4); see [docs/CERT.md](docs/CERT.md). Exit 42 valid / 1 invalid / 2 usage-IO, mirroring the product checker |
 
-Phase 2 (worker A1) widened the subset with the async model, dyn
+Phase 2 widened the subset with the async model, dyn
 dispatch, and module splicing above; the exact scheduling model and
 every known fidelity limit are in
 [docs/ASYNC_DYN_MODULES.md](docs/ASYNC_DYN_MODULES.md), and shapes
@@ -32,7 +32,7 @@ the compare set.
 
 Not covered: threads, raw pointers/syscalls (unsafe builtins), full std (net/TLS/SQLite/JSON/HTTP/regex), codegen, LSP, package manager. Programs using those are rejected or stubbed with a diagnostic — never silently mis-run, and the reference never panics on bad input (parser fuzz cases are in the test suite).
 
-Phase 2 (worker A2) widens the std surface in checker + interpreter from one shared model (`src/stdmodel.rs`): Vec/String/Map/Box/Cell depth, math, deterministic-test-env, real-filesystem file IO, unicode basics, trilingual std spellings. Per-function fidelity (real/stub/diagnostic) is in [docs/STD_FIDELITY.md](docs/STD_FIDELITY.md); uncertain semantics are probes in `corpus-probes/`, not corpus cases. net/TLS/SQLite/JSON/HTTP/regex/threads remain explicit diagnostics.
+Phase 2 also widens the std surface in checker + interpreter from one shared model (`src/stdmodel.rs`): Vec/String/Map/Box/Cell depth, math, deterministic-test-env, real-filesystem file IO, unicode basics, trilingual std spellings. Per-function fidelity (real/stub/diagnostic) is in [docs/STD_FIDELITY.md](docs/STD_FIDELITY.md); uncertain semantics are probes in `corpus-probes/`, not corpus cases. net/TLS/SQLite/JSON/HTTP/regex/threads remain explicit diagnostics.
 
 Spec extraction notes, including every ambiguity found: [docs/SPEC_NOTES.md](docs/SPEC_NOTES.md).
 
@@ -62,18 +62,33 @@ Verification is CI-only (GitHub Actions: fmt, clippy `-D warnings`, tests, relea
 
 `corpus/` holds fresh differential programs: accept+run core cases in all three languages, reject cases (type mismatch, immutable assign, use-after-move, borrow conflict, unknown name, wrong arg count, non-exhaustive match, reserved binding), and named segfault-contrast cases (`segfault_cl30_macro.prr`, `segfault_cl48_outparam.prr`) where the reference must diagnose/run cleanly regardless of what released Pirbaba does. See [corpus/README.md](corpus/README.md).
 
-## Phase 1 results (CI-verified)
+## Results (CI-verified)
 
-Differential corpus (38 programs) vs checksum-verified Pirbaba
-v0.12.0: **34 agree, 2 diverge, 2 segfault-contrast**. The open
-divergence is a Pirbaba bug candidate (second qualified-pattern enum
-match exits 3 instead of 42); both segfault-contrast shapes run or
-reject cleanly on 0.12.0 — no segfault reproduced in isolation.
-Full classification: [docs/FINDINGS.md](docs/FINDINGS.md).
+Phase 1 corpus (38 programs) vs checksum-verified Pirbaba v0.12.0:
+34 agree, 2 diverge, 2 segfault-contrast.
 
-## Phase 2 gates
+Phase 2 (CI 50981002025): corpus 65 programs — **56 agree,
+7 diverge, 2 contrast**; differential fuzz seed 20261222 count 300
+— **300 agree, 0 divergences**; parser fuzz 5000 mutated inputs,
+no reference panic; 66 unit tests pass; real borrow cert verifies
+(exit 42), tampered certs reject (exit 1). Divergences are
+classified in [docs/FINDINGS.md](docs/FINDINGS.md): REF-1
+(second qualified-pattern enum match, now also across two enum
+types), REF-5/REF-6 (string/unicode std surface documented but
+rejected by 0.12.0 — release/spec skew), REF-7 (match-as-value and
+enum-parameter shapes). Measured corpus only — no universal
+equivalence claim.
 
-- Widen the subset (async model, dyn, module splicing done by A1; full std surface remains)
-- Codegen comparison (reference IR vs Pirbaba output behaviour at scale)
-- Borrow-certificate proof: model re-check implemented against the checker-specified format; remaining gate is the creator-side format spec (REF-4 list in [docs/CERT.md](docs/CERT.md)) and differential fuzzing of both checkers on mutated certs
-- Differential fuzzing at scale (generated programs, both compilers, divergence classification)
+## Phase 3 gates
+
+- Compare against Pirbaba 0.13 when released: re-check REF-1,
+  REF-5/REF-6 (std surface), REF-7, CL30/CL48 shapes
+- Differential fuzz deep runs (count 2000 workflow_dispatch) and
+  generator shapes for async/dyn/modules/std depth
+- IR widening: Phase 2 std builtins, dyn value/coercion model,
+  async future/task model; then C emission prototype
+- Borrow-certificate proof against a published format spec
+  (REF-4 list in [docs/CERT.md](docs/CERT.md)) plus mutated-cert
+  differential fuzzing vs the product checker
+- Threads/raw-pointer/unsafe-builtin modelling or explicit
+  permanent diagnostic, by creator ruling
