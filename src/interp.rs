@@ -650,7 +650,8 @@ impl<'a> Interp<'a> {
             Expr::Unit => Ok(Value::Unit),
             Expr::Name(name) => {
                 if let Some(cell) = self.lookup_cell(name) {
-                    Ok(cell.borrow().clone())
+                    let value = cell.borrow().clone();
+                    Ok(value)
                 } else if name == "None" {
                     Ok(Value::Enum("Option".to_string(), "None".to_string(), None))
                 } else if self.fns.contains_key(name) {
@@ -732,7 +733,8 @@ impl<'a> Interp<'a> {
             Expr::Method(recv, name, args) => self.eval_method(recv, name, args),
             Expr::Field(base, field) => {
                 let cell = self.place_cell(&Expr::Field(base.clone(), field.clone()))?;
-                Ok(cell.borrow().clone())
+                let value = cell.borrow().clone();
+                Ok(value)
             }
             Expr::Index(base, idx) => {
                 let base_v = self.eval(base)?;
