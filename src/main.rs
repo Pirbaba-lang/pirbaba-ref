@@ -312,18 +312,11 @@ fn build_cmd(args: &[String]) -> i32 {
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|d| d.as_nanos())
                 .unwrap_or(0);
-            parent.join(format!(
-                ".pirbaba-build-{}-{}.c",
-                std::process::id(),
-                nanos
-            ))
+            parent.join(format!(".pirbaba-build-{}-{}.c", std::process::id(), nanos))
         }
     };
     if let Err(e) = std::fs::write(&c_path, &c_source) {
-        eprintln!(
-            "build: cannot write C source {}: {e}",
-            c_path.display()
-        );
+        eprintln!("build: cannot write C source {}: {e}", c_path.display());
         return 1;
     }
     let cleanup = |c_path: &Path| {
@@ -375,13 +368,8 @@ fn build_cmd(args: &[String]) -> i32 {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        if let Err(e) =
-            std::fs::set_permissions(&out_path, std::fs::Permissions::from_mode(0o755))
-        {
-            eprintln!(
-                "build: cannot mark {} executable: {e}",
-                out_path.display()
-            );
+        if let Err(e) = std::fs::set_permissions(&out_path, std::fs::Permissions::from_mode(0o755)) {
+            eprintln!("build: cannot mark {} executable: {e}", out_path.display());
             return 1;
         }
     }

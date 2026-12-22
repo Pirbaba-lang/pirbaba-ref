@@ -276,10 +276,7 @@ impl Emitter {
             }
             InstrKind::CallValue { callee, args } => {
                 let (argv, argc) = args_expr(args);
-                format!(
-                    "pr_call_value({}, {argv}, {argc})",
-                    operand_expr(callee)
-                )
+                format!("pr_call_value({}, {argv}, {argc})", operand_expr(callee))
             }
             InstrKind::CallMethod {
                 name,
@@ -300,8 +297,7 @@ impl Emitter {
                     format!("pr_make_struct({}, 0, NULL, NULL)", c_str(name))
                 } else {
                     let names: Vec<String> = fields.iter().map(|(n, _)| c_str(n)).collect();
-                    let values: Vec<String> =
-                        fields.iter().map(|(_, v)| operand_expr(v)).collect();
+                    let values: Vec<String> = fields.iter().map(|(_, v)| operand_expr(v)).collect();
                     format!(
                         "pr_make_struct({}, {}, (const char *[]){{{}}}, (PrValue[]){{{}}})",
                         c_str(name),
@@ -360,11 +356,9 @@ impl Emitter {
                 let idx = self.fn_index.get(name).copied().unwrap_or(0);
                 format!("pr_fnref({idx})")
             }
-            InstrKind::FieldRef { base, field } => format!(
-                "pr_field_ref({}, {})",
-                operand_expr(base),
-                c_str(field)
-            ),
+            InstrKind::FieldRef { base, field } => {
+                format!("pr_field_ref({}, {})", operand_expr(base), c_str(field))
+            }
             InstrKind::IndexRef { base, index } => format!(
                 "pr_index_ref({}, {})",
                 operand_expr(base),
@@ -380,11 +374,9 @@ impl Emitter {
                 format!("pr_snapshot({})", operand_expr(value))
             }
             InstrKind::IsEnum(value) => format!("pr_is_enum({})", operand_expr(value)),
-            InstrKind::IsVariant { value, variant } => format!(
-                "pr_is_variant({}, {})",
-                operand_expr(value),
-                c_str(variant)
-            ),
+            InstrKind::IsVariant { value, variant } => {
+                format!("pr_is_variant({}, {})", operand_expr(value), c_str(variant))
+            }
             InstrKind::EnumPayload(value) => {
                 format!("pr_enum_payload({})", operand_expr(value))
             }
@@ -454,10 +446,7 @@ impl Emitter {
                     None => out.push_str("    return pr_unit();\n"),
                 },
                 Terminator::Trap(msg) => {
-                    out.push_str(&format!(
-                        "    pr_trap({}); return pr_unit();\n",
-                        c_str(msg)
-                    ));
+                    out.push_str(&format!("    pr_trap({}); return pr_unit();\n", c_str(msg)));
                 }
             }
         }
@@ -669,15 +658,16 @@ fn validate_instr(
                 check_operand(payload, errors);
             }
         }
-        InstrKind::MakeArray(elems) | InstrKind::MakeTuple(elems) => {
-            check_all(elems, errors)
-        }
+        InstrKind::MakeArray(elems) | InstrKind::MakeTuple(elems) => check_all(elems, errors),
         InstrKind::ArrayRepeat { value, .. } => check_operand(value, errors),
         InstrKind::MakeRange { start, end, .. } => {
             check_operand(start, errors);
             check_operand(end, errors);
         }
-        InstrKind::MakeClosure { func: callee, captures } => {
+        InstrKind::MakeClosure {
+            func: callee,
+            captures,
+        } => {
             check_fn(callee, "closes over", errors);
             check_all(captures, errors);
         }
@@ -1844,10 +1834,7 @@ mod tests {
                return f(LIMIT) + 1; }",
         );
         assert!(c.contains("static PrCell *pr_globals[1];"), "{c}");
-        assert!(
-            c.contains("pr_globals[0] = pr_cell_new(pr_call_fn("),
-            "{c}"
-        );
+        assert!(c.contains("pr_globals[0] = pr_cell_new(pr_call_fn("), "{c}");
         assert!(c.contains("pr_global_ref(0, \"LIMIT\")"), "{c}");
         assert!(c.contains("pr_fnref("), "{c}");
     }
@@ -1855,10 +1842,7 @@ mod tests {
     #[test]
     fn empty_module_is_diagnostic_not_panic() {
         let err = emit_c(&IrModule::default()).expect_err("no main must diagnose");
-        assert!(
-            err.iter().any(|d| d.msg.contains("no `main`")),
-            "{err:?}"
-        );
+        assert!(err.iter().any(|d| d.msg.contains("no `main`")), "{err:?}");
     }
 
     #[test]
