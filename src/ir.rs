@@ -2392,7 +2392,10 @@ pub enum IrValue {
     Boxed(Option<i64>),
     Tuple(Vec<IrValue>),
     Ref(IrCell),
-    Closure { func: String, captures: Vec<IrCell> },
+    Closure {
+        func: String,
+        captures: Vec<IrCell>,
+    },
     FnRef(String),
     Unit,
 }
