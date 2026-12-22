@@ -13,11 +13,12 @@
 //!
 //! Value model: a tagged `PrValue` mirroring `IrValue` one-to-one
 //! (int / bool / float / char / string / struct / enum / array /
-//! tuple / ref / closure / fn-ref / unit). Variable slots hold
-//! references to heap cells (`PrCell`), exactly the IR memory
-//! model, so aliasing, closure capture and `&mut self` need no
-//! special casing. Struct fields and array elements are cells;
-//! enum payloads and tuple lanes are plain values, as in `IrValue`.
+//! map / box / tuple / ref / closure / fn-ref / unit). Variable
+//! slots hold references to heap cells (`PrCell`), exactly the
+//! IR memory model, so aliasing, closure capture and `&mut self`
+//! need no special casing. Struct fields, array elements and map
+//! values are cells; enum payloads and tuple lanes are plain
+//! values, as in `IrValue`.
 //!
 //! Memory: **no GC and no freeing — leak-on-exit is accepted** for
 //! this slice. Every allocation lives until process exit; growth
@@ -54,8 +55,9 @@ use crate::ir::{InstrKind, IrConst, IrModule, IrType, Operand, ReceiverKind, Ter
 use crate::lexer::Diag;
 use std::collections::{HashMap, HashSet};
 
-/// Std builtins the IR interpreter implements (Phase 1 surface,
-/// `IR_BUILTINS` in `ir.rs`). `CallBuiltin` names outside this set
+/// Std builtins the IR interpreter implements (Phase 1 surface
+/// widened with Vec/Map/Box/math, `IR_BUILTINS` in `ir.rs`, kept
+/// in the same order). `CallBuiltin` names outside this set
 /// are an emit-time diagnostic. The order defines the `PR_B_*`
 /// codes in the emitted C; the C `switch` keys on the macro names
 /// generated from this list, so the two cannot silently drift.
@@ -92,7 +94,41 @@ const BUILTINS: &[&str] = &[
     "vec_push",
     "vec_len",
     "vec_at",
+    "vec_set",
     "vec_pop",
+    "vec_clear",
+    "map_new",
+    "map_init",
+    "map_len",
+    "map_get",
+    "map_contains",
+    "map_put",
+    "map_remove",
+    "map_clear",
+    "map_free",
+    "box_new",
+    "box_init",
+    "box_get",
+    "box_set",
+    "box_free",
+    "math_nan",
+    "math_pi",
+    "math_e",
+    "math_abs",
+    "math_floor",
+    "math_ceil",
+    "math_sqrt",
+    "math_exp",
+    "math_ln",
+    "math_log10",
+    "math_pow",
+    "math_sin",
+    "math_cos",
+    "math_tan",
+    "math_atan",
+    "math_asin",
+    "math_acos",
+    "math_fact",
     "parse_i64",
     "parse_f64",
     "char_code",
@@ -825,7 +861,8 @@ const RUNTIME: &str = r##"
 
 enum {
     PR_INT, PR_BOOL, PR_FLOAT, PR_CHAR, PR_STR, PR_STRUCT, PR_ENUM,
-    PR_ARRAY, PR_TUPLE, PR_REF, PR_CLOSURE, PR_FNREF, PR_UNIT
+    PR_ARRAY, PR_MAP, PR_BOX, PR_TUPLE, PR_REF, PR_CLOSURE, PR_FNREF,
+    PR_UNIT
 };
 enum {
     PR_OP_ADD, PR_OP_SUB, PR_OP_MUL, PR_OP_DIV, PR_OP_REM, PR_OP_AND,
@@ -846,6 +883,8 @@ struct PrValue {
         struct PrStruct *st;
         struct PrEnum *en;
         struct PrArray *ar;
+        struct PrMap *mp;
+        struct PrBox *bx;
         struct PrTuple *tu;
         PrCell *ref;        /* PR_REF */
         struct PrClosure *cl;
@@ -860,6 +899,13 @@ typedef struct PrEnum {
     const char *enum_name; const char *variant; PrValue *payload; /* NULL: none */
 } PrEnum;
 typedef struct PrArray { PrCell **elems; int64_t len; int64_t cap; } PrArray;
+/* Map<K, V>: insertion-ordered parallel key/value arrays; values
+   are cells, as in IrValue::Map. Keys are scalar (int/bool/char). */
+typedef struct PrMap {
+    PrValue *keys; PrCell **vals; int64_t len; int64_t cap;
+} PrMap;
+/* Box: i64 only; has == 0 is uninitialised/freed. */
+typedef struct PrBox { int has; int64_t v; } PrBox;
 typedef struct PrTuple { PrValue *elems; int64_t len; } PrTuple;
 typedef struct PrClosure { int64_t fn; PrCell **caps; int64_t ncaps; } PrClosure;
 typedef PrValue (*PrFn)(PrValue *args, int64_t nargs, PrCell **caps, int64_t ncaps);
@@ -1041,6 +1087,24 @@ static void pr_display_buf(PrBuf *buf, PrValue v) {
             }
             pr_buf_cstr(buf, "]");
             break;
+        case PR_MAP:
+            pr_buf_cstr(buf, "Map { ");
+            for (i = 0; i < v.u.mp->len; i++) {
+                if (i > 0) pr_buf_cstr(buf, ", ");
+                pr_display_buf(buf, v.u.mp->keys[i]);
+                pr_buf_cstr(buf, ": ");
+                pr_display_buf(buf, v.u.mp->vals[i]->v);
+            }
+            pr_buf_cstr(buf, " }");
+            break;
+        case PR_BOX:
+            if (v.u.bx->has) {
+                snprintf(tmp, sizeof(tmp), "Box(%lld)", (long long)v.u.bx->v);
+                pr_buf_cstr(buf, tmp);
+            } else {
+                pr_buf_cstr(buf, "Box(empty)");
+            }
+            break;
         case PR_TUPLE:
             pr_buf_cstr(buf, "(");
             for (i = 0; i < v.u.tu->len; i++) {
@@ -1143,6 +1207,40 @@ static PrValue pr_array_repeat(PrValue value, int64_t count) {
     int64_t i;
     for (i = 0; i < count; i++) pr_array_push_cell(ar, pr_cell_new(value));
     return pr_array_value(ar);
+}
+static PrMap *pr_map_new(void) {
+    PrMap *mp = (PrMap *)pr_alloc(sizeof(PrMap));
+    mp->keys = NULL;
+    mp->vals = NULL;
+    mp->len = 0;
+    mp->cap = 0;
+    return mp;
+}
+static PrValue pr_map_value(PrMap *mp) {
+    PrValue r; r.tag = PR_MAP; r.u.mp = mp; return r;
+}
+static PrValue pr_box_value(int has, int64_t v) {
+    PrBox *bx = (PrBox *)pr_alloc(sizeof(PrBox));
+    PrValue r;
+    bx->has = has;
+    bx->v = v;
+    r.tag = PR_BOX; r.u.bx = bx;
+    return r;
+}
+/* Map key equality mirrors interp key_eq: scalar keys only, and
+   cross-type keys never match (Bool(true) != Int(1)); the distinct
+   PR_BOOL/PR_INT/PR_CHAR tags give that for free. */
+static int pr_key_eq(PrValue a, PrValue b) {
+    if (a.tag != b.tag) return 0;
+    if (a.tag != PR_INT && a.tag != PR_BOOL && a.tag != PR_CHAR) return 0;
+    return a.u.i == b.u.i;
+}
+static int64_t pr_map_find(PrMap *mp, PrValue key) {
+    int64_t i;
+    for (i = 0; i < mp->len; i++) {
+        if (pr_key_eq(mp->keys[i], key)) return i;
+    }
+    return -1;
 }
 static PrValue pr_make_range(PrValue start_v, PrValue end_v, int inclusive) {
     int64_t start = pr_as_int(start_v);
@@ -1311,6 +1409,8 @@ static const char *pr_type_name(PrValue recv) {
         case PR_ENUM: return v.u.en->enum_name;
         case PR_STR: return "String";
         case PR_ARRAY: return "Vec";
+        case PR_MAP: return "Map";
+        case PR_BOX: return "Box";
         default: return "";
     }
 }
@@ -1351,10 +1451,55 @@ static PrValue pr_std_vec_pop(PrValue place) {
         PrArray *ar = place.u.ref->v.u.ar;
         if (ar->len > 0) {
             ar->len -= 1;
-            return ar->elems[ar->len]->v;
+            return pr_some(ar->elems[ar->len]->v);
         }
     }
-    return pr_unit();
+    return pr_none();
+}
+static int pr_std_map_put(PrValue place, PrValue key, PrValue value) {
+    PrMap *mp;
+    int64_t at;
+    if (place.tag != PR_REF || place.u.ref->v.tag != PR_MAP) return 0;
+    mp = place.u.ref->v.u.mp;
+    at = pr_map_find(mp, key);
+    if (at >= 0) {
+        mp->vals[at]->v = value;
+        return 1;
+    }
+    if (mp->len == mp->cap) {
+        mp->cap = mp->cap == 0 ? 4 : mp->cap * 2;
+        mp->keys = (PrValue *)pr_realloc(mp->keys,
+                                         sizeof(PrValue) * (size_t)mp->cap);
+        mp->vals = (PrCell **)pr_realloc(mp->vals,
+                                         sizeof(PrCell *) * (size_t)mp->cap);
+    }
+    mp->keys[mp->len] = key;
+    mp->vals[mp->len] = pr_cell_new(value);
+    mp->len += 1;
+    return 1;
+}
+static int pr_std_map_remove(PrValue place, PrValue key) {
+    PrMap *mp;
+    int64_t at, i;
+    if (place.tag != PR_REF || place.u.ref->v.tag != PR_MAP) return 0;
+    mp = place.u.ref->v.u.mp;
+    at = pr_map_find(mp, key);
+    if (at < 0) return 0;
+    for (i = at + 1; i < mp->len; i++) {
+        mp->keys[i - 1] = mp->keys[i];
+        mp->vals[i - 1] = mp->vals[i];
+    }
+    mp->len -= 1;
+    return 1;
+}
+/* box_init always stores; box_set on an empty box is false and
+   leaves it empty. The cell gets a fresh PrBox, matching the IR
+   copy semantics of IrValue::Boxed for aliased copies. */
+static int pr_std_box_store(PrValue place, int64_t x, int is_init) {
+    if (place.tag != PR_REF || place.u.ref->v.tag != PR_BOX) return 0;
+    if (!is_init && !place.u.ref->v.u.bx->has) return 0;
+    place.u.ref->v = pr_box_value(1, x);
+    return 1;
 }
 
 /* ---- arithmetic (mirror arith/compare/cast) ---- */
@@ -1585,6 +1730,7 @@ static int pr_parse_f64(PrStr text, double *out) {
 static PrValue pr_builtin(int code, PrValue *args, int64_t nargs) {
     PrValue a0 = pr_arg(args, nargs, 0);
     PrValue a1 = pr_arg(args, nargs, 1);
+    PrValue a2 = pr_arg(args, nargs, 2);
     int64_t x = pr_as_int(a0);
     int64_t y = pr_as_int(a1);
     int64_t out;
@@ -1634,7 +1780,11 @@ static PrValue pr_builtin(int code, PrValue *args, int64_t nargs) {
             return pr_std_string_push(a0, a1);
         case PR_B_VEC_NEW:
             return pr_array_value(pr_array_new(0));
-        case PR_B_VEC_INIT: case PR_B_VEC_FREE:
+        /* Init/clear/free reset the referenced cell to an empty
+           vec whatever it held; a non-reference argument is
+           unobservable and still returns 0. */
+        case PR_B_VEC_INIT: case PR_B_VEC_CLEAR: case PR_B_VEC_FREE:
+            if (a0.tag == PR_REF) a0.u.ref->v = pr_array_value(pr_array_new(0));
             return pr_int(0);
         case PR_B_VEC_GET: {
             PrValue v = pr_deref(a0);
@@ -1657,8 +1807,96 @@ static PrValue pr_builtin(int code, PrValue *args, int64_t nargs) {
             }
             return v.u.ar->elems[y]->v;
         }
+        case PR_B_VEC_SET:
+            if (a0.tag == PR_REF && a0.u.ref->v.tag == PR_ARRAY &&
+                y >= 0 && y < a0.u.ref->v.u.ar->len) {
+                a0.u.ref->v.u.ar->elems[y]->v = a2;
+                return pr_bool(1);
+            }
+            return pr_bool(0);
         case PR_B_VEC_POP:
             return pr_std_vec_pop(a0);
+        case PR_B_MAP_NEW:
+            return pr_map_value(pr_map_new());
+        case PR_B_MAP_INIT: case PR_B_MAP_CLEAR: case PR_B_MAP_FREE:
+            if (a0.tag == PR_REF) a0.u.ref->v = pr_map_value(pr_map_new());
+            return pr_int(0);
+        case PR_B_MAP_LEN: {
+            PrValue v = pr_deref(a0);
+            return pr_int(v.tag == PR_MAP ? v.u.mp->len : 0);
+        }
+        case PR_B_MAP_GET: case PR_B_MAP_CONTAINS: {
+            PrValue v = pr_deref(a0);
+            int64_t at = v.tag == PR_MAP
+                ? pr_map_find(v.u.mp, pr_deref(a1)) : -1;
+            if (code == PR_B_MAP_CONTAINS) return pr_bool(at >= 0);
+            return at >= 0 ? pr_some(v.u.mp->vals[at]->v) : pr_none();
+        }
+        case PR_B_MAP_PUT:
+            return pr_bool(pr_std_map_put(a0, pr_deref(a1), pr_deref(a2)));
+        case PR_B_MAP_REMOVE:
+            return pr_bool(pr_std_map_remove(a0, pr_deref(a1)));
+        case PR_B_BOX_NEW:
+            return pr_box_value(0, 0);
+        case PR_B_BOX_INIT: case PR_B_BOX_SET:
+            return pr_bool(pr_std_box_store(a0, y, code == PR_B_BOX_INIT));
+        case PR_B_BOX_GET: {
+            PrValue v = pr_deref(a0);
+            if (v.tag == PR_BOX && v.u.bx->has) return pr_some(pr_int(v.u.bx->v));
+            return pr_none();
+        }
+        case PR_B_BOX_FREE:
+            if (a0.tag == PR_REF) a0.u.ref->v = pr_box_value(0, 0);
+            return pr_int(0);
+        /* math: domain errors are NaN, never a trap. The pi/e
+           literals are the shortest spellings of the same doubles
+           as Rust std::f64::consts::PI / E. */
+        case PR_B_MATH_NAN:
+            return pr_float(NAN);
+        case PR_B_MATH_PI:
+            return pr_float(3.141592653589793);
+        case PR_B_MATH_E:
+            return pr_float(2.718281828459045);
+        case PR_B_MATH_ABS:
+            return pr_float(fabs(pr_as_float(a0)));
+        case PR_B_MATH_FLOOR:
+            return pr_float(floor(pr_as_float(a0)));
+        case PR_B_MATH_CEIL:
+            return pr_float(ceil(pr_as_float(a0)));
+        case PR_B_MATH_SQRT:
+            return pr_float(sqrt(pr_as_float(a0)));
+        case PR_B_MATH_EXP:
+            return pr_float(exp(pr_as_float(a0)));
+        case PR_B_MATH_LN: case PR_B_MATH_LOG10: {
+            double fx = pr_as_float(a0);
+            /* Pirbaba returns NaN for x <= 0 (log(0) is -inf). */
+            if (fx <= 0.0) return pr_float(NAN);
+            return pr_float(code == PR_B_MATH_LN ? log(fx) : log10(fx));
+        }
+        case PR_B_MATH_POW:
+            return pr_float(pow(pr_as_float(a0), pr_as_float(a1)));
+        case PR_B_MATH_SIN:
+            return pr_float(sin(pr_as_float(a0)));
+        case PR_B_MATH_COS:
+            return pr_float(cos(pr_as_float(a0)));
+        case PR_B_MATH_TAN:
+            return pr_float(tan(pr_as_float(a0)));
+        case PR_B_MATH_ATAN:
+            return pr_float(atan(pr_as_float(a0)));
+        case PR_B_MATH_ASIN:
+            return pr_float(asin(pr_as_float(a0)));
+        case PR_B_MATH_ACOS:
+            return pr_float(acos(pr_as_float(a0)));
+        case PR_B_MATH_FACT: {
+            double fx = pr_as_float(a0);
+            double acc = 1.0;
+            double i;
+            if (fx < 0.0 || fx != floor(fx) || fx > 170.0) {
+                return pr_float(NAN);
+            }
+            for (i = 2.0; i <= fx; i += 1.0) acc *= i;
+            return pr_float(acc);
+        }
         case PR_B_PARSE_I64:
             return pr_parse_i64(pr_display_str(a0), &out)
                 ? pr_some(pr_int(out)) : pr_none();
@@ -1837,6 +2075,80 @@ mod tests {
         assert!(c.contains("pr_globals[0] = pr_cell_new(pr_call_fn("), "{c}");
         assert!(c.contains("pr_global_ref(0, \"LIMIT\")"), "{c}");
         assert!(c.contains("pr_fnref("), "{c}");
+    }
+
+    #[test]
+    fn emits_c_for_vec_map_box_and_math_std() {
+        let c = emit_source(
+            "use std; \
+             fn main() -> i64 { \
+               let mut total: i64 = 0; \
+               let mut v: Vec<i64> = vec_new::<i64>(); \
+               let a0: i64 = vec_init(&mut v); \
+               let p0: i64 = vec_push(&mut v, 20); \
+               if vec_set(&mut v, 0, 22) == true { total = total + 1; } \
+               match vec_pop(&mut v) { \
+                 Some(x) => { if x == 22 { total = total + 1; } } \
+                 None => { } } \
+               let c0: i64 = vec_clear(&mut v); \
+               let mut m: Map<bool, i64> = map_new::<bool, i64>(); \
+               let a1: i64 = map_init(&mut m); \
+               if map_put(&mut m, true, 42) == true { total = total + 1; } \
+               if map_contains(&m, true) == true { total = total + 1; } \
+               if map_len(&m) == 1 { total = total + 1; } \
+               match map_get(&m, true) { \
+                 Some(x) => { if x == 42 { total = total + 1; } } \
+                 None => { } } \
+               if map_remove(&mut m, true) == true { total = total + 1; } \
+               let mut b: Box = box_new(); \
+               if box_init(&mut b, 42) == true { total = total + 1; } \
+               if box_set(&mut b, 43) == true { total = total + 1; } \
+               match box_get(&b) { \
+                 Some(x) => { if x == 43 { total = total + 1; } } \
+                 None => { } } \
+               let f1: i64 = map_free(&mut m); \
+               let f2: i64 = box_free(&mut b); \
+               let f3: i64 = vec_free(&mut v); \
+               if math_sqrt(144.0) == 12.0 { total = total + 1; } \
+               if math_pow(2.0, 10.0) == 1024.0 { total = total + 1; } \
+               if math_fact(5.0) == 120.0 { total = total + 1; } \
+               if math_pi() > 3.14159 { total = total + 1; } \
+               if math_e() > 2.71828 { total = total + 1; } \
+               if math_ln(0.0) != math_ln(0.0) { total = total + 1; } \
+               if total == 16 { return 42; } \
+               return total; }",
+        );
+        // Every widened builtin reaches its C runtime case.
+        for marker in [
+            "pr_builtin(PR_B_VEC_SET",
+            "pr_builtin(PR_B_VEC_CLEAR",
+            "pr_builtin(PR_B_MAP_NEW",
+            "pr_builtin(PR_B_MAP_PUT",
+            "pr_builtin(PR_B_MAP_GET",
+            "pr_builtin(PR_B_MAP_CONTAINS",
+            "pr_builtin(PR_B_MAP_REMOVE",
+            "pr_builtin(PR_B_MAP_LEN",
+            "pr_builtin(PR_B_BOX_NEW",
+            "pr_builtin(PR_B_BOX_INIT",
+            "pr_builtin(PR_B_BOX_SET",
+            "pr_builtin(PR_B_BOX_GET",
+            "pr_builtin(PR_B_MATH_SQRT",
+            "pr_builtin(PR_B_MATH_POW",
+            "pr_builtin(PR_B_MATH_FACT",
+            "pr_builtin(PR_B_MATH_PI",
+            "pr_builtin(PR_B_MATH_E",
+            "pr_builtin(PR_B_MATH_LN",
+            "case PR_B_MAP_PUT:",
+            "case PR_B_BOX_GET:",
+            "case PR_B_MATH_FACT:",
+            "typedef struct PrMap {",
+            "typedef struct PrBox {",
+            "pr_std_map_put",
+            "pr_std_box_store",
+            "return pr_float(sqrt(pr_as_float(a0)));",
+        ] {
+            assert!(c.contains(marker), "missing {marker} in:\n{c}");
+        }
     }
 
     #[test]

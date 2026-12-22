@@ -576,10 +576,10 @@ impl LowerCtx {
     }
 }
 
-/// Std builtins the IR interpreter implements (Phase 1 surface).
-/// Calls outside this set are a lowering diagnostic, never a
-/// runtime trap masquerading as program behaviour; widening this
-/// set is Phase 3 work (docs/IR.md).
+/// Std builtins the IR interpreter implements (Phase 1 surface,
+/// widened with the Vec/Map/Box/math std families). Calls outside
+/// this set are a lowering diagnostic, never a runtime trap
+/// masquerading as program behaviour (docs/IR.md).
 const IR_BUILTINS: &[&str] = &[
     "print",
     "eprint",
@@ -613,7 +613,41 @@ const IR_BUILTINS: &[&str] = &[
     "vec_push",
     "vec_len",
     "vec_at",
+    "vec_set",
     "vec_pop",
+    "vec_clear",
+    "map_new",
+    "map_init",
+    "map_len",
+    "map_get",
+    "map_contains",
+    "map_put",
+    "map_remove",
+    "map_clear",
+    "map_free",
+    "box_new",
+    "box_init",
+    "box_get",
+    "box_set",
+    "box_free",
+    "math_nan",
+    "math_pi",
+    "math_e",
+    "math_abs",
+    "math_floor",
+    "math_ceil",
+    "math_sqrt",
+    "math_exp",
+    "math_ln",
+    "math_log10",
+    "math_pow",
+    "math_sin",
+    "math_cos",
+    "math_tan",
+    "math_atan",
+    "math_asin",
+    "math_acos",
+    "math_fact",
     "parse_i64",
     "parse_f64",
     "char_code",
@@ -2350,6 +2384,12 @@ pub enum IrValue {
     Struct(String, Vec<(String, IrCell)>),
     Enum(String, String, Option<Box<IrValue>>),
     Array(Vec<IrCell>),
+    /// Map<K, V> with scalar keys; insertion-ordered entries,
+    /// mirroring `interp::Value::Map`.
+    Map(Vec<(IrValue, IrCell)>),
+    /// Box holding i64 only; None = uninitialised/freed,
+    /// mirroring `interp::Value::Boxed`.
+    Boxed(Option<i64>),
     Tuple(Vec<IrValue>),
     Ref(IrCell),
     Closure { func: String, captures: Vec<IrCell> },
@@ -2411,6 +2451,17 @@ impl IrValue {
                 let inner: Vec<String> = elems.iter().map(|c| c.borrow().display()).collect();
                 format!("[{}]", inner.join(", "))
             }
+            IrValue::Map(entries) => {
+                let inner: Vec<String> = entries
+                    .iter()
+                    .map(|(k, c)| format!("{}: {}", k.display(), c.borrow().display()))
+                    .collect();
+                format!("Map {{ {} }}", inner.join(", "))
+            }
+            IrValue::Boxed(v) => match v {
+                Some(n) => format!("Box({n})"),
+                None => "Box(empty)".to_string(),
+            },
             IrValue::Tuple(elems) => {
                 let inner: Vec<String> = elems.iter().map(|v| v.display()).collect();
                 format!("({})", inner.join(", "))
@@ -2424,6 +2475,29 @@ fn deref(value: &IrValue) -> IrValue {
     match value {
         IrValue::Ref(cell) => cell.borrow().clone(),
         other => other.clone(),
+    }
+}
+
+/// `Option` value shape, mirroring `interp::option_value`.
+fn ir_option(value: Option<IrValue>) -> IrValue {
+    match value {
+        Some(inner) => IrValue::Enum(
+            "Option".to_string(),
+            "Some".to_string(),
+            Some(Box::new(inner)),
+        ),
+        None => IrValue::Enum("Option".to_string(), "None".to_string(), None),
+    }
+}
+
+/// Map key equality, mirroring `interp::key_eq`: scalar keys only,
+/// and cross-type keys never match (Bool(true) != Int(1)).
+fn ir_key_eq(a: &IrValue, b: &IrValue) -> bool {
+    match (a, b) {
+        (IrValue::Int(x), IrValue::Int(y)) => x == y,
+        (IrValue::Bool(x), IrValue::Bool(y)) => x == y,
+        (IrValue::Char(x), IrValue::Char(y)) => x == y,
+        _ => false,
     }
 }
 
@@ -2907,6 +2981,8 @@ impl<'m> Exec<'m> {
             IrValue::Enum(n, _, _) => n,
             IrValue::Str(_) => "String".to_string(),
             IrValue::Array(_) => "Vec".to_string(),
+            IrValue::Map(_) => "Map".to_string(),
+            IrValue::Boxed(_) => "Box".to_string(),
             _ => String::new(),
         };
         let mangled = self
@@ -2960,15 +3036,14 @@ impl<'m> Exec<'m> {
                 Ok(IrValue::Unit)
             }
             ("Vec", "pop") => {
+                let mut found = None;
                 if let IrValue::Ref(cell) = recv_place {
                     let mut borrowed = cell.borrow_mut();
                     if let IrValue::Array(elems) = &mut *borrowed {
-                        if let Some(elem) = elems.pop() {
-                            return Ok(elem.borrow().clone());
-                        }
+                        found = elems.pop().map(|c| c.borrow().clone());
                     }
                 }
-                Ok(IrValue::Unit)
+                Ok(ir_option(found))
             }
             _ => Err(format!(
                 "no method `{name}` on `{type_name}` (Phase 1 subset)"
@@ -3058,8 +3133,16 @@ impl<'m> Exec<'m> {
                 Ok(IrValue::Unit)
             }
             "vec_new" => Ok(IrValue::Array(Vec::new())),
-            "vec_init" => Ok(IrValue::Int(0)),
-            "vec_free" => Ok(IrValue::Int(0)),
+            // Init/clear/free reset the referenced cell to an empty
+            // vec whatever it held (interp `arg_cell` semantics); a
+            // non-reference argument resets a fresh cell, which is
+            // unobservable, and still returns 0.
+            "vec_init" | "vec_clear" | "vec_free" => {
+                if let IrValue::Ref(cell) = arg(0) {
+                    *cell.borrow_mut() = IrValue::Array(Vec::new());
+                }
+                Ok(IrValue::Int(0))
+            }
             "vec_get" => {
                 let value = deref(&arg(0));
                 let index = arg(1).as_int();
@@ -3113,16 +3196,178 @@ impl<'m> Exec<'m> {
                     _ => Err("vec_at on non-vec".to_string()),
                 }
             }
-            "vec_pop" => {
+            "vec_set" => {
+                let index = arg(1).as_int();
+                let value = arg(2);
+                let mut done = false;
                 if let IrValue::Ref(cell) = arg(0) {
                     let mut borrowed = cell.borrow_mut();
                     if let IrValue::Array(elems) = &mut *borrowed {
-                        if let Some(elem) = elems.pop() {
-                            return Ok(elem.borrow().clone());
+                        let slot = usize::try_from(index)
+                            .ok()
+                            .and_then(|idx| elems.get(idx).cloned());
+                        if let Some(slot) = slot {
+                            *slot.borrow_mut() = value;
+                            done = true;
                         }
                     }
                 }
-                Ok(IrValue::Unit)
+                Ok(IrValue::Bool(done))
+            }
+            "vec_pop" => {
+                let mut found = None;
+                if let IrValue::Ref(cell) = arg(0) {
+                    let mut borrowed = cell.borrow_mut();
+                    if let IrValue::Array(elems) = &mut *borrowed {
+                        found = elems.pop().map(|c| c.borrow().clone());
+                    }
+                }
+                Ok(ir_option(found))
+            }
+            // ---- Map (insertion-ordered, scalar keys) ----
+            "map_new" => Ok(IrValue::Map(Vec::new())),
+            "map_init" | "map_clear" | "map_free" => {
+                if let IrValue::Ref(cell) = arg(0) {
+                    *cell.borrow_mut() = IrValue::Map(Vec::new());
+                }
+                Ok(IrValue::Int(0))
+            }
+            "map_len" => {
+                let value = deref(&arg(0));
+                Ok(IrValue::Int(match value {
+                    IrValue::Map(entries) => entries.len() as i64,
+                    _ => 0,
+                }))
+            }
+            "map_get" | "map_contains" => {
+                let value = deref(&arg(0));
+                let key = deref(&arg(1));
+                let found = match value {
+                    IrValue::Map(entries) => entries
+                        .iter()
+                        .find(|(k, _)| ir_key_eq(k, &key))
+                        .map(|(_, c)| c.borrow().clone()),
+                    _ => None,
+                };
+                if name == "map_contains" {
+                    Ok(IrValue::Bool(found.is_some()))
+                } else {
+                    Ok(ir_option(found))
+                }
+            }
+            "map_put" => {
+                let key = deref(&arg(1));
+                let value = deref(&arg(2));
+                let mut done = false;
+                if let IrValue::Ref(cell) = arg(0) {
+                    let mut borrowed = cell.borrow_mut();
+                    if let IrValue::Map(entries) = &mut *borrowed {
+                        let slot = entries
+                            .iter()
+                            .find(|(k, _)| ir_key_eq(k, &key))
+                            .map(|(_, c)| c.clone());
+                        match slot {
+                            Some(slot) => *slot.borrow_mut() = value,
+                            None => {
+                                entries.push((key, Rc::new(RefCell::new(value))));
+                            }
+                        }
+                        done = true;
+                    }
+                }
+                Ok(IrValue::Bool(done))
+            }
+            "map_remove" => {
+                let key = deref(&arg(1));
+                let mut done = false;
+                if let IrValue::Ref(cell) = arg(0) {
+                    let mut borrowed = cell.borrow_mut();
+                    if let IrValue::Map(entries) = &mut *borrowed {
+                        if let Some(pos) = entries.iter().position(|(k, _)| ir_key_eq(k, &key)) {
+                            entries.remove(pos);
+                            done = true;
+                        }
+                    }
+                }
+                Ok(IrValue::Bool(done))
+            }
+            // ---- Box (i64 only; None = uninitialised/freed) ----
+            "box_new" => Ok(IrValue::Boxed(None)),
+            // box_init always stores; box_set on an empty box is
+            // false and leaves it empty (interp semantics).
+            "box_init" | "box_set" => {
+                let x = arg(1).as_int();
+                let mut done = false;
+                if let IrValue::Ref(cell) = arg(0) {
+                    let mut borrowed = cell.borrow_mut();
+                    if let IrValue::Boxed(slot) = &mut *borrowed {
+                        if name == "box_init" || slot.is_some() {
+                            *slot = Some(x);
+                            done = true;
+                        }
+                    }
+                }
+                Ok(IrValue::Bool(done))
+            }
+            "box_get" => {
+                let value = deref(&arg(0));
+                Ok(ir_option(match value {
+                    IrValue::Boxed(slot) => slot.map(IrValue::Int),
+                    _ => None,
+                }))
+            }
+            "box_free" => {
+                if let IrValue::Ref(cell) = arg(0) {
+                    *cell.borrow_mut() = IrValue::Boxed(None);
+                }
+                Ok(IrValue::Int(0))
+            }
+            // ---- math (domain errors are NaN, never a trap) ----
+            "math_nan" => Ok(IrValue::Float(f64::NAN)),
+            "math_pi" => Ok(IrValue::Float(std::f64::consts::PI)),
+            "math_e" => Ok(IrValue::Float(std::f64::consts::E)),
+            "math_abs" => Ok(IrValue::Float(arg(0).as_float().abs())),
+            "math_floor" => Ok(IrValue::Float(arg(0).as_float().floor())),
+            "math_ceil" => Ok(IrValue::Float(arg(0).as_float().ceil())),
+            "math_sqrt" => Ok(IrValue::Float(arg(0).as_float().sqrt())),
+            "math_exp" => Ok(IrValue::Float(arg(0).as_float().exp())),
+            "math_ln" | "math_log10" => {
+                let x = arg(0).as_float();
+                // Pirbaba returns NaN for x <= 0 (Rust ln(0) is -inf).
+                let v = if x <= 0.0 {
+                    f64::NAN
+                } else if name == "math_ln" {
+                    x.ln()
+                } else {
+                    x.log10()
+                };
+                Ok(IrValue::Float(v))
+            }
+            "math_pow" => {
+                let x = arg(0).as_float();
+                let y = arg(1).as_float();
+                Ok(IrValue::Float(x.powf(y)))
+            }
+            "math_sin" => Ok(IrValue::Float(arg(0).as_float().sin())),
+            "math_cos" => Ok(IrValue::Float(arg(0).as_float().cos())),
+            "math_tan" => Ok(IrValue::Float(arg(0).as_float().tan())),
+            "math_atan" => Ok(IrValue::Float(arg(0).as_float().atan())),
+            "math_asin" => Ok(IrValue::Float(arg(0).as_float().asin())),
+            "math_acos" => Ok(IrValue::Float(arg(0).as_float().acos())),
+            "math_fact" => {
+                let x = arg(0).as_float();
+                let v = if x < 0.0 || x.fract() != 0.0 || x > 170.0 {
+                    f64::NAN
+                } else {
+                    let mut acc = 1.0f64;
+                    let mut i = 2.0f64;
+                    while i <= x {
+                        acc *= i;
+                        i += 1.0;
+                    }
+                    acc
+                };
+                Ok(IrValue::Float(v))
             }
             "parse_i64" => {
                 let text = arg(0).display();
@@ -3518,6 +3763,107 @@ mod tests {
                    fn main() -> i64 { \
                      let f: fn(i64) -> i64 = inc; \
                      return f(LIMIT) + 1; }";
+        let result = assert_same_behaviour(src);
+        assert_eq!(result.exit_code, 42);
+    }
+
+    #[test]
+    fn vec_set_clear_and_pop_option_match_ast() {
+        let src = "use std; \
+                   fn main() -> i64 { \
+                     let mut total: i64 = 0; \
+                     let mut v: Vec<i64> = vec_new::<i64>(); \
+                     let a0: i64 = vec_init(&mut v); \
+                     let p0: i64 = vec_push(&mut v, 10); \
+                     let p1: i64 = vec_push(&mut v, 20); \
+                     if vec_set(&mut v, 1, 22) == true { total = total + 1; } \
+                     if vec_set(&mut v, 9, 1) == false { total = total + 1; } \
+                     if vec_set(&mut v, 0 - 1, 1) == false { total = total + 1; } \
+                     match vec_pop(&mut v) { \
+                       Some(x) => { if x == 22 { total = total + 1; } } \
+                       None => { } } \
+                     let c: i64 = vec_clear(&mut v); \
+                     if vec_len(&v) == 0 { total = total + 1; } \
+                     match vec_pop(&mut v) { \
+                       Some(x) => { } \
+                       None => { total = total + 1; } } \
+                     let f: i64 = vec_free(&mut v); \
+                     if total == 6 { return 42; } \
+                     return total; }";
+        let result = assert_same_behaviour(src);
+        assert_eq!(result.exit_code, 42);
+    }
+
+    #[test]
+    fn map_and_box_match_ast() {
+        let src = "use std; \
+                   fn main() -> i64 { \
+                     let mut total: i64 = 0; \
+                     let mut m: Map<i64, i64> = map_new::<i64, i64>(); \
+                     let a0: i64 = map_init(&mut m); \
+                     if map_put(&mut m, 7, 42) == true { total = total + 1; } \
+                     if map_put(&mut m, 7, 43) == true { total = total + 1; } \
+                     if map_len(&m) == 1 { total = total + 1; } \
+                     match map_get(&m, 7) { \
+                       Some(x) => { if x == 43 { total = total + 1; } } \
+                       None => { } } \
+                     if map_contains(&m, 8) == false { total = total + 1; } \
+                     if map_remove(&mut m, 7) == true { total = total + 1; } \
+                     if map_remove(&mut m, 7) == false { total = total + 1; } \
+                     let mut mk: Map<bool, i64> = map_new::<bool, i64>(); \
+                     let a1: i64 = map_init(&mut mk); \
+                     if map_put(&mut mk, true, 42) == true { total = total + 1; } \
+                     match map_get(&mk, true) { \
+                       Some(x) => { if x == 42 { total = total + 1; } } \
+                       None => { } } \
+                     let mut b: Box = box_new(); \
+                     if box_set(&mut b, 1) == false { total = total + 1; } \
+                     match box_get(&b) { \
+                       Some(x) => { } \
+                       None => { total = total + 1; } } \
+                     if box_init(&mut b, 42) == true { total = total + 1; } \
+                     if box_set(&mut b, 43) == true { total = total + 1; } \
+                     match box_get(&b) { \
+                       Some(x) => { if x == 43 { total = total + 1; } } \
+                       None => { } } \
+                     let f1: i64 = map_free(&mut m); \
+                     let f2: i64 = box_free(&mut b); \
+                     if total == 14 { return 42; } \
+                     return total; }";
+        let result = assert_same_behaviour(src);
+        assert_eq!(result.exit_code, 42);
+    }
+
+    #[test]
+    fn math_std_matches_ast() {
+        let src = "use std; \
+                   fn main() -> i64 { \
+                     let mut total: i64 = 0; \
+                     if math_sqrt(144.0) == 12.0 { total = total + 1; } \
+                     if math_pow(2.0, 10.0) == 1024.0 { total = total + 1; } \
+                     if math_abs(0.0 - 3.5) == 3.5 { total = total + 1; } \
+                     if math_floor(0.0 - 1.5) == 0.0 - 2.0 { total = total + 1; } \
+                     if math_ceil(2.25) == 3.0 { total = total + 1; } \
+                     if math_pi() > 3.14159 { \
+                       if math_pi() < 3.14160 { total = total + 1; } } \
+                     if math_e() > 2.71828 { \
+                       if math_e() < 2.71829 { total = total + 1; } } \
+                     if math_fact(5.0) == 120.0 { total = total + 1; } \
+                     if math_fact(0.0 - 1.0) != math_fact(0.0 - 1.0) { \
+                       total = total + 1; } \
+                     if math_fact(2.5) != math_fact(2.5) { total = total + 1; } \
+                     if math_ln(0.0) != math_ln(0.0) { total = total + 1; } \
+                     if math_log10(1000.0) > 2.999 { \
+                       if math_log10(1000.0) < 3.001 { total = total + 1; } } \
+                     if math_exp(0.0) == 1.0 { total = total + 1; } \
+                     if math_sin(0.0) == 0.0 { total = total + 1; } \
+                     if math_cos(0.0) == 1.0 { total = total + 1; } \
+                     if math_tan(0.0) == 0.0 { total = total + 1; } \
+                     if math_atan(0.0) == 0.0 { total = total + 1; } \
+                     if math_asin(0.0) == 0.0 { total = total + 1; } \
+                     if math_acos(1.0) == 0.0 { total = total + 1; } \
+                     if total == 19 { return 42; } \
+                     return total; }";
         let result = assert_same_behaviour(src);
         assert_eq!(result.exit_code, 42);
     }
