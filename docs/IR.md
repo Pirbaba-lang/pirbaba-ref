@@ -174,3 +174,10 @@ stdout/exit/trap is the whole contract.
   mirror the AST interpreter (20M steps, depth 2000) but count
   instructions, so limit-boundary programs can trap in one path
   first.
+- **Phase 2 surface.** Async functions and std calls outside the
+  Phase 1 builtin set (`IR_BUILTINS` in `src/ir.rs`: print family,
+  wrapping/checked arithmetic, string/vec basics, parse/char/bits)
+  lower to a diagnostic, never a runtime trap. The corpus
+  behaviour test counts those programs as skipped. Widening the IR
+  builtin set (map/box/string depth, math, env, file, unicode) and
+  modelling futures/tasks is Phase 3 work.
