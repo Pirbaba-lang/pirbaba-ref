@@ -271,8 +271,8 @@ fn compare(corpus: &Path, pirbaba: &str) -> i32 {
     let mut diverge = 0usize;
     let mut contrast = 0usize;
     println!(
-        "{:<38} {:<28} {:<28} {}",
-        "case", "pirbaba-ref", "pirbaba 0.12.0", "verdict"
+        "{:<38} {:<28} {:<28} verdict",
+        "case", "pirbaba-ref", "pirbaba 0.12.0"
     );
     for file in &files {
         let name = file
