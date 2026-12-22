@@ -1,0 +1,18 @@
+// expect: run exit=42
+enum Colour { Red, Green, Blue }
+fn main() -> i64 {
+  let a: Colour = Colour::Green;
+  let b: Colour = Colour::Blue;
+  let mut total: i64 = 0;
+  match a {
+    Colour::Red => { total = 1; }
+    Colour::Green => { total = 40; }
+    Colour::Blue => { total = 2; }
+  }
+  match b {
+    Colour::Red => { total = 0; }
+    Colour::Green => { total = 1; }
+    Colour::Blue => { total = total + 2; }
+  }
+  return total;
+}
