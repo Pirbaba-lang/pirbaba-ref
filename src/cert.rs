@@ -48,6 +48,40 @@ pub fn verify_cert(text: &str) -> CertReport {
     if lines == 0 {
         problems.push("certificate is empty".to_string());
     }
+    // Observed 0.12.0 format (CI-generated sidecar):
+    //   pirbaba-borrow-cert 1
+    //   compiler stage1
+    //   end loans <n> invalidations <n> joins <n> digest <n>
+    let mut saw_header = false;
+    let mut saw_end = false;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.starts_with("pirbaba-borrow-cert") {
+            saw_header = true;
+        }
+        if line.starts_with("end ") {
+            saw_end = true;
+            let parts: Vec<&str> = line.split_whitespace().collect();
+            // end loans N invalidations N joins N digest N
+            if parts.len() != 9
+                || parts[1] != "loans"
+                || parts[3] != "invalidations"
+                || parts[5] != "joins"
+                || parts[7] != "digest"
+                || [parts[2], parts[4], parts[6], parts[8]]
+                    .iter()
+                    .any(|n| n.parse::<i64>().is_err())
+            {
+                problems.push(format!("malformed end line: {line}"));
+            }
+        }
+    }
+    if lines > 0 && !saw_header {
+        problems.push("missing pirbaba-borrow-cert header".to_string());
+    }
+    if lines > 0 && !saw_end {
+        problems.push("missing end counts/digest line".to_string());
+    }
     if !has_digest_line {
         problems.push("no digest/end line found".to_string());
     }
@@ -65,8 +99,8 @@ mod tests {
 
     #[test]
     fn structural_check() {
-        let report = verify_cert("loan 0 1 2\nend counts 1 digest 123\n");
-        assert_eq!(report.lines, 2);
+        let report = verify_cert("pirbaba-borrow-cert 1\ncompiler stage1\nend loans 0 invalidations 0 joins 0 digest 606832945\n");
+        assert_eq!(report.lines, 3);
         assert!(report.has_digest_line);
         assert!(report.problems.is_empty());
         assert!(!verify_cert("").problems.is_empty());

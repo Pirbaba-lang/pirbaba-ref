@@ -5,11 +5,11 @@ fn main() -> i64 {
   let b: Colour = Colour::Blue;
   let mut total: i64 = 0;
   match a {
-    Green => { total = 40; }
+    Colour::Green => { total = 40; }
     _ => { total = 1; }
   }
   match b {
-    Red => { total = 0; }
+    Colour::Red => { total = 0; }
     _ => { total = total + 2; }
   }
   return total;
