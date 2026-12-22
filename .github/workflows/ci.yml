@@ -41,6 +41,52 @@ jobs:
           PIRBABA_BIN=$(find "$PWD" -name pirbaba -type f | head -n 1)
           echo "PIRBABA_BIN=$PIRBABA_BIN" >> "$GITHUB_ENV"
           "$PIRBABA_BIN" version
+      # Native-build differential (migration gate 1, docs/MIGRATION.md):
+      # for a named subset of corpus accept cases -- scalar, string,
+      # struct, enum, closure, defer, Bangla, Banglish -- the compiled
+      # program (C11 backend via cc) must match the interpreter on
+      # exact stdout and exit code. Any mismatch, or a build failure,
+      # fails the step. Exit codes are captured explicitly because
+      # corpus mains return non-zero values (e.g. 40, 42) by design.
+      - name: Native build differential (compiled vs interpreter, corpus subset)
+        run: |
+          set -u
+          cases="01_arithmetic 02_while_loop 03_recursion 04_if_else_chain 05_bool_logic 06_strings_print 08_structs_methods 09_enums_match 13_banglish_program 14_bangla_program 18_defer_order 19_closures_basic"
+          fail=0
+          for name in $cases; do
+            src="corpus/${name}.prr"
+            build_rc=0
+            ./target/release/pirbaba-ref build "$src" -o /tmp/native-prog \
+              > /tmp/native-build.out 2> /tmp/native-build.err || build_rc=$?
+            if [ "$build_rc" -ne 0 ]; then
+              echo "FAIL $name: build exited $build_rc"
+              cat /tmp/native-build.err
+              fail=1
+              continue
+            fi
+            interp_rc=0
+            ./target/release/pirbaba-ref run "$src" \
+              > /tmp/interp.out 2> /tmp/interp.err || interp_rc=$?
+            native_rc=0
+            /tmp/native-prog > /tmp/native.out 2> /tmp/native.err || native_rc=$?
+            if [ "$interp_rc" -ne "$native_rc" ]; then
+              echo "FAIL $name: exit code interpreter=$interp_rc native=$native_rc"
+              fail=1
+              continue
+            fi
+            if ! cmp -s /tmp/interp.out /tmp/native.out; then
+              echo "FAIL $name: stdout differs (interpreter vs native)"
+              diff /tmp/interp.out /tmp/native.out || true
+              fail=1
+              continue
+            fi
+            echo "PASS $name (exit $native_rc)"
+          done
+          if [ "$fail" -ne 0 ]; then
+            echo "native build differential: FAILURES above"
+            exit 1
+          fi
+          echo "native build differential: all cases PASS"
       - name: Parser fuzz (mutated corpus + token soup; fail only on reference panic)
         run: ./target/release/pirbaba-ref parse-fuzz --seed 20261222 --count 5000 --corpus corpus
       - name: Differential corpus vs released Pirbaba 0.12.0

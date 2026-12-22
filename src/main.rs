@@ -1,5 +1,10 @@
-//! pirbaba-ref CLI: check / run / run-ir / ast / ir / compare /
-//! cert-verify / fuzz / parse-fuzz.
+//! pirbaba CLI (Rust product compiler): build / check / run /
+//! run-ir / ast / ir / compare / cert-verify / fuzz / parse-fuzz /
+//! version / help. Command words are trilingual (English /
+//! Banglish / Bangla) where the legacy product had aliases:
+//! build|banao|বানাও, version|shongskoron|সংস্করণ,
+//! help|sahajjo|সাহায্য (spellings copied from the legacy
+//! compiler/cli.prr `bc_cmd_code` and compiler/main.prr).
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -12,23 +17,64 @@ fn main() {
     std::process::exit(code);
 }
 
+/// Honest development version of the Rust product compiler.
+/// Deliberately NOT the legacy 0.12/0.13 numbers: parity with the
+/// retired assembly compiler is not yet claimed.
+const VERSION_LINE: &str = "pirbaba 0.1.0-dev (rust)";
+
+fn print_help() {
+    print!(
+        "{VERSION_LINE}\n\
+         usage: pirbaba <command> [options]\n\
+         \n\
+         commands:\n\
+         \x20 build <file.prr> [-o <out>] [--emit-c <path>]\n\
+         \x20     compile to a native executable via C codegen + cc\n\
+         \x20     (default output: a.out; aliases: banao, বানাও;\n\
+         \x20      a positional [output] after the file also works)\n\
+         \x20 check <file.prr>        type/borrow-check only\n\
+         \x20 run <file.prr>          run with the interpreter\n\
+         \x20 run-ir <file.prr>       lower to IR and run the IR\n\
+         \x20 ast <file.prr>          print the parsed AST\n\
+         \x20 ir <file.prr>           print the lowered IR\n\
+         \x20 compare <dir> --pirbaba <path>\n\
+         \x20     differential-compare a corpus against another pirbaba\n\
+         \x20 cert-verify <file.borrow-cert>\n\
+         \x20     verify a borrow certificate (exit 42 = valid)\n\
+         \x20 fuzz --seed N --count M [--pirbaba <path>] [--out <dir>] [--strict]\n\
+         \x20 parse-fuzz --seed N --count M [--corpus <dir>]\n\
+         \x20 version                 print version (aliases: shongskoron,\n\
+         \x20     সংস্করণ, --version, -V)\n\
+         \x20 help                    this help (aliases: sahajjo, সাহায্য,\n\
+         \x20     --help, -h)\n"
+    );
+}
+
 fn real_main(args: &[String]) -> i32 {
+    // No arguments: show help, exit 0 (legacy product behaviour).
     if args.len() < 2 {
-        eprintln!(
-            "usage: pirbaba-ref <check|run|ast|compare|cert-verify> <file-or-dir> [--pirbaba <path>]\n       pirbaba-ref fuzz --seed N --count M [--pirbaba <path>] [--out <dir>] [--strict]\n       pirbaba-ref parse-fuzz --seed N --count M [--corpus <dir>]"
-        );
-        return 2;
+        print_help();
+        return 0;
     }
-    // Flag-only subcommands (no positional target).
+    // Subcommands that need no positional target.
     match args[1].as_str() {
+        "help" | "sahajjo" | "সাহায্য" | "--help" | "-h" => {
+            print_help();
+            return 0;
+        }
+        "version" | "shongskoron" | "সংস্করণ" | "--version" | "-V" => {
+            println!("{VERSION_LINE}");
+            return 0;
+        }
+        "build" | "banao" | "বানাও" => return build_cmd(&args[2..]),
         "fuzz" => return fuzz_cmd(&args[2..]),
         "parse-fuzz" => return parse_fuzz_cmd(&args[2..]),
         _ => {}
     }
     if args.len() < 3 {
         eprintln!(
-            "usage: pirbaba-ref <check|run|run-ir|ast|ir|compare|cert-verify> \
-             <file-or-dir> [--pirbaba <path>]"
+            "usage: pirbaba <check|run|run-ir|ast|ir|compare|cert-verify> \
+             <file-or-dir> [--pirbaba <path>]\n       pirbaba help"
         );
         return 2;
     }
@@ -152,6 +198,194 @@ fn real_main(args: &[String]) -> i32 {
             2
         }
     }
+}
+
+/// `pirbaba build <file.prr> [-o <out>] [--emit-c <path>]`
+/// (aliases banao/বানাও; a positional output after the input file
+/// is also accepted, matching the legacy CLI).
+///
+/// Pipeline: check_file -> ir::lower -> codegen_c::emit_c ->
+/// write C source -> `cc -std=c11 -O2 -o <out> <c> -lm`.
+/// Default output is `a.out` in the current directory, matching
+/// the legacy product. Without --emit-c the C source goes to a
+/// uniquely named temp file beside the output and is removed
+/// afterwards (success or failure); with --emit-c it is kept at
+/// exactly that path.
+fn build_cmd(args: &[String]) -> i32 {
+    let mut input: Option<String> = None;
+    let mut output: Option<String> = None;
+    let mut emit_c: Option<String> = None;
+    let mut i = 0;
+    while i < args.len() {
+        let a = &args[i];
+        if a == "-h" || a == "--help" {
+            print_help();
+            return 0;
+        } else if a == "-o" || a == "--emit-c" {
+            if i + 1 >= args.len() {
+                eprintln!("build: {a} needs a value");
+                return 2;
+            }
+            if a == "-o" {
+                output = Some(args[i + 1].clone());
+            } else {
+                emit_c = Some(args[i + 1].clone());
+            }
+            i += 2;
+        } else if let Some(v) = a.strip_prefix("--emit-c=") {
+            emit_c = Some(v.to_string());
+            i += 1;
+        } else if let Some(v) = a.strip_prefix("-o") {
+            if v.is_empty() {
+                eprintln!("build: unknown argument `{a}`");
+                return 2;
+            }
+            output = Some(v.to_string());
+            i += 1;
+        } else if a.starts_with('-') && a.len() > 1 {
+            eprintln!("build: unknown argument `{a}`");
+            eprintln!("usage: pirbaba build <file.prr> [-o <out>] [--emit-c <path>]");
+            return 2;
+        } else if input.is_none() {
+            input = Some(a.clone());
+            i += 1;
+        } else if output.is_none() {
+            // Legacy positional output: `pirbaba build file.prr out`.
+            output = Some(a.clone());
+            i += 1;
+        } else {
+            eprintln!("build: unexpected extra argument `{a}`");
+            eprintln!("usage: pirbaba build <file.prr> [-o <out>] [--emit-c <path>]");
+            return 2;
+        }
+    }
+    let input = match input {
+        Some(f) => f,
+        None => {
+            eprintln!("usage: pirbaba build <file.prr> [-o <out>] [--emit-c <path>]");
+            return 2;
+        }
+    };
+    let out_path = PathBuf::from(output.unwrap_or_else(|| "a.out".to_string()));
+
+    // Front end + IR lowering + C codegen. Diagnostics from every
+    // stage print in the same `{file}: {diag}` shape as `check`.
+    let prog = match pirbaba_ref::check_file(Path::new(&input)) {
+        Ok(p) => p,
+        Err(diags) => {
+            for d in &diags {
+                eprintln!("{input}: {d}");
+            }
+            return 1;
+        }
+    };
+    let module = match pirbaba_ref::ir::lower(&prog) {
+        Ok(m) => m,
+        Err(diags) => {
+            for d in &diags {
+                eprintln!("{input}: {d}");
+            }
+            return 1;
+        }
+    };
+    let c_source = match pirbaba_ref::codegen_c::emit_c(&module) {
+        Ok(s) => s,
+        Err(diags) => {
+            for d in &diags {
+                eprintln!("{input}: {d}");
+            }
+            return 1;
+        }
+    };
+
+    // Where the C source lives during the cc invocation.
+    let keep_c = emit_c.is_some();
+    let c_path = match &emit_c {
+        Some(p) => PathBuf::from(p),
+        None => {
+            let parent = out_path
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .map(|p| p.to_path_buf())
+                .unwrap_or_else(|| PathBuf::from("."));
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0);
+            parent.join(format!(
+                ".pirbaba-build-{}-{}.c",
+                std::process::id(),
+                nanos
+            ))
+        }
+    };
+    if let Err(e) = std::fs::write(&c_path, &c_source) {
+        eprintln!(
+            "build: cannot write C source {}: {e}",
+            c_path.display()
+        );
+        return 1;
+    }
+    let cleanup = |c_path: &Path| {
+        if !keep_c {
+            let _ = std::fs::remove_file(c_path);
+        }
+    };
+
+    let cc_result = Command::new("cc")
+        .arg("-std=c11")
+        .arg("-O2")
+        .arg("-o")
+        .arg(&out_path)
+        .arg(&c_path)
+        .arg("-lm")
+        .output();
+    let cc_output = match cc_result {
+        Ok(o) => o,
+        Err(e) => {
+            cleanup(&c_path);
+            eprintln!(
+                "build: cannot run `cc` ({e}); a C compiler named `cc` \
+                 on PATH is required to link the generated C code"
+            );
+            return 1;
+        }
+    };
+    if !cc_output.status.success() {
+        let stderr = String::from_utf8_lossy(&cc_output.stderr);
+        if !stderr.trim().is_empty() {
+            eprint!("{stderr}");
+            if !stderr.ends_with('\n') {
+                eprintln!();
+            }
+        }
+        cleanup(&c_path);
+        eprintln!(
+            "build: `cc` failed ({}) while compiling generated C for \
+             {input}; no executable produced at {}",
+            cc_output.status,
+            out_path.display()
+        );
+        return 1;
+    }
+    cleanup(&c_path);
+
+    // cc normally marks its output executable already; set the
+    // mode explicitly so the guarantee does not depend on cc.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if let Err(e) =
+            std::fs::set_permissions(&out_path, std::fs::Permissions::from_mode(0o755))
+        {
+            eprintln!(
+                "build: cannot mark {} executable: {e}",
+                out_path.display()
+            );
+            return 1;
+        }
+    }
+    0
 }
 
 struct Outcome {

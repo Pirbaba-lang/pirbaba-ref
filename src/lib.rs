@@ -1,13 +1,18 @@
-//! pirbaba-ref: Rust reference compiler (oracle/verifier) for Pirbaba.
+//! Pirbaba compiler, Rust implementation.
 //!
-//! The assembly self-hosted Pirbaba compiler is the product. This
-//! reference exists to define expected behaviour independently, find
-//! segfault-class compiler bugs by differential testing, and verify
-//! the borrow certificate. It is not a rewrite or replacement.
+//! Owner ruling 2026-12-22: the Rust compiler is the product and
+//! the assembly compiler is retired as the direction of travel.
+//! Until the parity gates in `docs/MIGRATION.md` pass, the released
+//! assembly compiler remains the differential oracle/baseline and
+//! the installable compiler; this crate must not claim parity it
+//! has not measured. The differential method (corpus + fuzz vs the
+//! released compiler, borrow-certificate verification) is retained
+//! as the migration proof mechanism.
 
 pub mod ast;
 pub mod cert;
 pub mod check;
+pub mod codegen_c;
 pub mod fuzzgen;
 pub mod interp;
 pub mod ir;

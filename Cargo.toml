@@ -2,7 +2,7 @@
 name = "pirbaba-ref"
 version = "0.1.0"
 edition = "2021"
-description = "Rust reference compiler (oracle/verifier) for the Pirbaba language"
+description = "Pirbaba compiler (Rust implementation): trilingual English/Banglish/Bangla language with a C codegen backend"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/Pirbaba-lang/pirbaba-ref"
 
